@@ -581,6 +581,15 @@ for every texture, once, the whole TMEM (`<hash>.v<version>.tmem`), the tile par
   These are the radar, which the game redraws every frame: a full playthrough dumped 9760 frames of
   it, each with its own hash, so a replacement would almost never match again and the pack grew to
   334 MB. Its dots stay as the game draws them.
+- **mixed mode** (`--model-detailed`): opaque, non-grey textures of 32 texels or more, and any
+  texture whose neighbouring texels differ by over 100 in brightness on average (noise), go to the
+  second model; letters, icons, grey and transparent textures stay on `--model`, and only they are
+  doubled first (the game-texture model keeps 2x2 blocks as detail). Compared on 13 textures:
+  `realesrgan-x4plus-anime` gives the cleanest letters and flat faces but paints wood as streaks and
+  noise as scales; `4xTextures_GTAV_rgt-s` (RGT-S, through spandrel) keeps wood, brick and noise
+  natural and draws the 32x32 portraits' pupils as dark dots, but makes letters ragged. Its dither
+  variant looked the same: the textures have hardly any dithering. `work/groups.json` records the
+  split; `work/flat.txt` / `work/detailed.txt` force a hash either way.
 - **overrides**: `work/overrides/<hash>.png`, any size, replaces the upscaled texture in the pack.
 - **pack**: `rt64.json` with `autoPath: rt64` and each texture matched by its RT64 hash (no Rice hashes
   needed), `mod.json` with `game_id: southpark`, then `texture_packer --create-low-mip-cache` and

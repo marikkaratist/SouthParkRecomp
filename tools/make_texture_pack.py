@@ -237,15 +237,40 @@ def run_esrgan(esrgan, model, scale, src, dst, torch_python):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
 
 
-def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse, torch_python):
-    index = json.loads((work / "textures.json").read_text())
-    stage_rgb, stage_a = work / "stage_rgb", work / "stage_alpha"
-    out_rgb, out_a, hd = work / "up_rgb", work / "up_alpha", work / "hd"
-    for d in (stage_rgb, stage_a, out_rgb, out_a, hd):
-        shutil.rmtree(d, ignore_errors=True)
-        d.mkdir(parents=True)
+def read_hash_list(path):
+    if not path.exists():
+        return set()
+    return {line.split("#")[0].strip() for line in path.read_text().splitlines()} - {""}
 
-    alpha_kind, prescaled, sparse = {}, set(), 0
+
+def is_detailed(rgba, rgb):
+    """Which model a texture goes to in the mixed mode. The cartoon model draws flat colour and
+    clean edges, right for letters, the interface and anything with transparency; on wood, brick,
+    ground or noise it paints streaks and scales, where the game-texture model keeps the look."""
+    if min(rgba.shape[:2]) < 32:
+        return False  # letters, icons
+    y = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    if np.abs(np.diff(y, axis=1)).mean() + np.abs(np.diff(y, axis=0)).mean() > 100:
+        return True  # noise (smoke, dust): the cartoon model turns it into scales
+    opaque = (rgba[..., 3] == 255).all()
+    grey = (rgba[..., 0] == rgba[..., 1]).all() and (rgba[..., 1] == rgba[..., 2]).all()
+    return opaque and not grey
+
+
+def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_max, skip_sparse, torch_python):
+    index = json.loads((work / "textures.json").read_text())
+    groups = {"flat": model} if not model_detailed else {"flat": model, "detailed": model_detailed}
+    force = {g: read_hash_list(work / f"{g}.txt") for g in ("flat", "detailed")}
+    hd = work / "hd"
+    for d in (work / "stage", work / "up", hd, *(work / n for n in ("stage_rgb", "stage_alpha", "up_rgb", "up_alpha"))):
+        shutil.rmtree(d, ignore_errors=True)
+    hd.mkdir(parents=True)
+    dirs = {g: {(step, k): work / step / g / k for step in ("stage", "up") for k in ("rgb", "alpha")} for g in groups}
+    for g in dirs.values():
+        for d in g.values():
+            d.mkdir(parents=True)
+
+    alpha_kind, group_of, prescaled, sparse = {}, {}, set(), 0
     for h, meta in index.items():
         rgba = np.array(Image.open(work / "native" / f"{h}.png").convert("RGBA"))
         if min(rgba.shape[:2]) < min_size:
@@ -256,20 +281,28 @@ def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse,
             continue
         alpha_kind[h] = "opaque" if (a == 255).all() else ("binary" if np.isin(a, (0, 255)).all() else "soft")
         rgb = bleed_colour(rgba)
+        if "detailed" in groups and h not in force["flat"] and (h in force["detailed"] or is_detailed(rgba, rgb)):
+            g = "detailed"
+        else:
+            g = "flat"
+        group_of[h] = g
         for axis, clamp, mirror in ((1, meta["clamp_s"], meta["mirror_s"]), (0, meta["clamp_t"], meta["mirror_t"])):
             rgb = pad_axis(rgb, axis, clamp, mirror)
             a = pad_axis(a, axis, clamp, mirror)
-        if max(rgba.shape[:2]) <= prescale_max:
+        # Doubling helps the cartoon model keep one-texel details; the game-texture model takes the
+        # 2x2 blocks for real detail and keeps them, so it gets the texture as it is.
+        if g == "flat" and max(rgba.shape[:2]) <= prescale_max:
             prescaled.add(h)
             rgb = rgb.repeat(2, 0).repeat(2, 1)
             a = a.repeat(2, 0).repeat(2, 1)
-        Image.fromarray(rgb, "RGB").save(stage_rgb / f"{h}.png")
+        Image.fromarray(rgb, "RGB").save(dirs[g]["stage", "rgb"] / f"{h}.png")
         if alpha_kind[h] != "opaque":
-            Image.fromarray(np.stack([a, a, a], -1), "RGB").save(stage_a / f"{h}.png")
+            Image.fromarray(np.stack([a, a, a], -1), "RGB").save(dirs[g]["stage", "alpha"] / f"{h}.png")
 
-    run_esrgan(esrgan, model, scale, stage_rgb, out_rgb, torch_python)
-    if any(k != "opaque" for k in alpha_kind.values()):
-        run_esrgan(esrgan, model, scale, stage_a, out_a, torch_python)
+    for g, m in groups.items():
+        for k in ("rgb", "alpha"):
+            if any(dirs[g]["stage", k].iterdir()):
+                run_esrgan(esrgan, m, scale, dirs[g]["stage", k], dirs[g]["up", k], torch_python)
 
     for h, kind in alpha_kind.items():
         meta = index[h]
@@ -277,18 +310,18 @@ def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse,
         pre = 2 if h in prescaled else 1
         staged_width = (meta["width"] + 2 * PAD) * pre
 
-        def load(folder, mode):
-            im = Image.open(folder / f"{h}.png").convert(mode)
+        def load(k, mode):
+            im = Image.open(dirs[group_of[h]]["up", k] / f"{h}.png").convert(mode)
             crop = PAD * pre * im.width // staged_width  # the model's own scale may differ from --scale
             im = im.crop((crop, crop, im.width - crop, im.height - crop))
             return np.array(im if im.size == size else im.resize(size, Image.LANCZOS))
 
         native = np.array(Image.open(work / "native" / f"{h}.png").convert("RGBA"))
-        rgb = load(out_rgb, "RGB")
+        rgb = load("rgb", "RGB")
         if kind == "opaque":
             a = np.full(rgb.shape[:2], 255, np.uint8)
         else:
-            a = load(out_a, "L")
+            a = load("alpha", "L")
             if kind == "binary":
                 a = np.where(a >= 128, 255, 0).astype(np.uint8)
             # The model draws dark outlines where the colour meets the bled-in background; along a
@@ -303,8 +336,11 @@ def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse,
             y = to_ycc(rgb)[0].clip(0, 255).round().astype(np.uint8)  # grey (I, IA) stays grey
             rgb = np.stack([y, y, y], -1)
         Image.fromarray(np.dstack([rgb, a]), "RGBA").save(hd / f"{h}.png")
+    detailed = sum(g == "detailed" for g in group_of.values())
+    (work / "groups.json").write_text(json.dumps(group_of, indent=0))
     print(f"upscaled {len(alpha_kind)} textures x{scale} into {hd} "
-          f"({len(prescaled)} small ones doubled first, {sparse} sparse ones left alone)")
+          f"({detailed} with the detailed model, {len(prescaled)} small ones doubled first, "
+          f"{sparse} sparse ones left alone)")
 
 
 # --- pack ---------------------------------------------------------------------------------------
@@ -369,6 +405,10 @@ def main():
     ap.add_argument("--model", default="realesrgan-x4plus-anime",
                     help="a Real-ESRGAN ncnn model name, or a .pth/.safetensors file (e.g. from "
                          "OpenModelDB), run through tools/upscale_torch.py")
+    ap.add_argument("--model-detailed", default=None,
+                    help="mixed mode: a second model for wood, brick, ground and noise (opaque textures "
+                         "of 32 texels or more that are not grey, and noisy ones); --model does the rest. "
+                         "work/flat.txt and work/detailed.txt (one hash per line) force a texture either way")
     ap.add_argument("--torch-python", type=Path, default=DEFAULT_TORCH_PYTHON,
                     help="Python with torch and spandrel, for model files")
     ap.add_argument("--min-size", type=int, default=8, help="leave textures smaller than this alone")
@@ -388,7 +428,7 @@ def main():
             sys.exit("decode needs the dump folder")
         cmd_decode(a.dump, a.work)
     if a.step in ("upscale", "all"):
-        cmd_upscale(a.work, a.esrgan, a.model, a.scale, a.min_size, a.prescale_max, a.skip_sparse, a.torch_python)
+        cmd_upscale(a.work, a.esrgan, a.model, a.model_detailed, a.scale, a.min_size, a.prescale_max, a.skip_sparse, a.torch_python)
     if a.step in ("pack", "all"):
         cmd_pack(a.work, a.packer, a.name)
 

@@ -85,6 +85,11 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
    .venv-upscale\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
    .venv-upscale\Scripts\python -m pip install spandrel numpy pillow
    ```
+   Смешанный режим (`--model-detailed <модель>`) отдаёт дерево, кирпич, землю и шум второй модели,
+   а буквы, интерфейс и прозрачные текстуры оставляет на `--model`. Пак собирается со второй моделью
+   [4xTextures_GTAV_rgt-s](https://openmodeldb.info/models/4x-Textures-GTAV-rgt-s): она сохраняет
+   фактуру, которую мультяшная модель замазывает, и прорисовывает зрачки на портретах.
+   `C:\sp\work\flat.txt` и `detailed.txt` (по хешу в строке) переводят текстуру на любую из моделей.
 3. Скопируйте `C:\sp\work\southpark_hd.rtz` в `%LOCALAPPDATA%\SouthParkRecompiled\mods` и включите его в разделе Mods.
 
 Текстуры сопоставляются по хешу RT64, поэтому перед сборкой пройдите все места, которые хотите

@@ -85,6 +85,11 @@ Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Ban
    .venv-upscale\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
    .venv-upscale\Scripts\python -m pip install spandrel numpy pillow
    ```
+   Mixed mode (`--model-detailed <model>`) sends wood, brick, ground and noise to a second model
+   and keeps letters, the interface and transparent textures on `--model`. The pack is built with
+   [4xTextures_GTAV_rgt-s](https://openmodeldb.info/models/4x-Textures-GTAV-rgt-s) as the second
+   model: it keeps the grain the cartoon model paints over, and draws the portraits' pupils.
+   `C:\sp\work\flat.txt` and `detailed.txt` (one hash per line) move a texture to either model.
 3. Copy `C:\sp\work\southpark_hd.rtz` to `%LOCALAPPDATA%\SouthParkRecompiled\mods` and enable it under Mods.
 
 Textures are matched by their RT64 hash, so play through every place you want covered before
