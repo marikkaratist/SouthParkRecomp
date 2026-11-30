@@ -43,6 +43,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ESRGAN = ROOT.parent / "Tools" / "realesrgan" / "realesrgan-ncnn-vulkan.exe"
 DEFAULT_PACKER = ROOT / "build" / "texture_packer.exe"
+DEFAULT_TORCH_PYTHON = ROOT / ".venv-upscale" / "Scripts" / "python.exe"
+MODEL_FILES = (".pth", ".safetensors")
 
 G_IM_FMT_RGBA, G_IM_FMT_YUV, G_IM_FMT_CI, G_IM_FMT_IA, G_IM_FMT_I = 0, 1, 2, 3, 4
 G_IM_SIZ_4b, G_IM_SIZ_8b, G_IM_SIZ_16b, G_IM_SIZ_32b = 0, 1, 2, 3
@@ -221,15 +223,21 @@ def fix_colour(rgb, reference):
     return from_ycc(y, cb, cr)
 
 
-def run_esrgan(esrgan, model, scale, src, dst):
+def run_esrgan(esrgan, model, scale, src, dst, torch_python):
     dst.mkdir(parents=True, exist_ok=True)
+    if Path(model).suffix.lower() in MODEL_FILES:
+        # A PyTorch model (OpenModelDB): spandrel in the interpreter that has torch.
+        cmd = [str(torch_python), str(Path(__file__).with_name("upscale_torch.py")), str(model), str(src), str(dst)]
+        print("running", " ".join(cmd))
+        subprocess.run(cmd, check=True)
+        return
     cmd = [str(esrgan), "-i", str(src), "-o", str(dst), "-n", model, "-s", str(scale),
            "-m", str(esrgan.parent / "models"), "-f", "png"]
     print("running", " ".join(cmd))
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
 
 
-def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse):
+def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse, torch_python):
     index = json.loads((work / "textures.json").read_text())
     stage_rgb, stage_a = work / "stage_rgb", work / "stage_alpha"
     out_rgb, out_a, hd = work / "up_rgb", work / "up_alpha", work / "hd"
@@ -259,17 +267,19 @@ def cmd_upscale(work, esrgan, model, scale, min_size, prescale_max, skip_sparse)
         if alpha_kind[h] != "opaque":
             Image.fromarray(np.stack([a, a, a], -1), "RGB").save(stage_a / f"{h}.png")
 
-    run_esrgan(esrgan, model, scale, stage_rgb, out_rgb)
+    run_esrgan(esrgan, model, scale, stage_rgb, out_rgb, torch_python)
     if any(k != "opaque" for k in alpha_kind.values()):
-        run_esrgan(esrgan, model, scale, stage_a, out_a)
+        run_esrgan(esrgan, model, scale, stage_a, out_a, torch_python)
 
     for h, kind in alpha_kind.items():
         meta = index[h]
         size = (meta["width"] * scale, meta["height"] * scale)
-        crop = PAD * scale * (2 if h in prescaled else 1)
+        pre = 2 if h in prescaled else 1
+        staged_width = (meta["width"] + 2 * PAD) * pre
 
         def load(folder, mode):
             im = Image.open(folder / f"{h}.png").convert(mode)
+            crop = PAD * pre * im.width // staged_width  # the model's own scale may differ from --scale
             im = im.crop((crop, crop, im.width - crop, im.height - crop))
             return np.array(im if im.size == size else im.resize(size, Image.LANCZOS))
 
@@ -356,7 +366,11 @@ def main():
     ap.add_argument("dump", type=Path, nargs="?", help="folder written by --dump-textures (decode, all)")
     ap.add_argument("work", type=Path, help="work folder for the intermediate files and the pack")
     ap.add_argument("--scale", type=int, default=4, choices=[2, 3, 4])
-    ap.add_argument("--model", default="realesrgan-x4plus-anime")
+    ap.add_argument("--model", default="realesrgan-x4plus-anime",
+                    help="a Real-ESRGAN ncnn model name, or a .pth/.safetensors file (e.g. from "
+                         "OpenModelDB), run through tools/upscale_torch.py")
+    ap.add_argument("--torch-python", type=Path, default=DEFAULT_TORCH_PYTHON,
+                    help="Python with torch and spandrel, for model files")
     ap.add_argument("--min-size", type=int, default=8, help="leave textures smaller than this alone")
     ap.add_argument("--prescale-max", type=int, default=32,
                     help="double textures up to this size with nearest-neighbour before the model "
@@ -374,7 +388,7 @@ def main():
             sys.exit("decode needs the dump folder")
         cmd_decode(a.dump, a.work)
     if a.step in ("upscale", "all"):
-        cmd_upscale(a.work, a.esrgan, a.model, a.scale, a.min_size, a.prescale_max, a.skip_sparse)
+        cmd_upscale(a.work, a.esrgan, a.model, a.scale, a.min_size, a.prescale_max, a.skip_sparse, a.torch_python)
     if a.step in ("pack", "all"):
         cmd_pack(a.work, a.packer, a.name)
 

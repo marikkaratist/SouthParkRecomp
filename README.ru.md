@@ -76,6 +76,15 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <путь к realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe
    ```
+   `--model` принимает и файл модели PyTorch (`.pth` или `.safetensors`, например с
+   [OpenModelDB](https://openmodeldb.info)). Он запускается через `tools/upscale_torch.py` библиотекой
+   [spandrel](https://github.com/chaiNNer-org/spandrel) в Python, где стоят torch и spandrel
+   (`--torch-python`, по умолчанию `.venv-upscale` в репозитории):
+   ```
+   python -m venv .venv-upscale
+   .venv-upscale\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
+   .venv-upscale\Scripts\python -m pip install spandrel numpy pillow
+   ```
 3. Скопируйте `C:\sp\work\southpark_hd.rtz` в `%LOCALAPPDATA%\SouthParkRecompiled\mods` и включите его в разделе Mods.
 
 Текстуры сопоставляются по хешу RT64, поэтому перед сборкой пройдите все места, которые хотите

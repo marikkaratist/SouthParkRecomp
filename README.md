@@ -76,6 +76,15 @@ Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Ban
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <path to realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe
    ```
+   `--model` also takes a PyTorch model file (`.pth` or `.safetensors`, for example from
+   [OpenModelDB](https://openmodeldb.info)). It runs through `tools/upscale_torch.py` with
+   [spandrel](https://github.com/chaiNNer-org/spandrel), in a Python that has torch and spandrel
+   (`--torch-python`, by default `.venv-upscale` in the repository):
+   ```
+   python -m venv .venv-upscale
+   .venv-upscale\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
+   .venv-upscale\Scripts\python -m pip install spandrel numpy pillow
+   ```
 3. Copy `C:\sp\work\southpark_hd.rtz` to `%LOCALAPPDATA%\SouthParkRecompiled\mods` and enable it under Mods.
 
 Textures are matched by their RT64 hash, so play through every place you want covered before
