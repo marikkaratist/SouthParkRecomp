@@ -589,6 +589,11 @@ for every texture, once, the whole TMEM (`<hash>.v<version>.tmem`), the tile par
   a one-pixel soft edge. The font letters have a faint row (alpha 20%) under them; the model drew it,
   doubled and edge-padded, as a thin line of its own a few pixels below the letter, which in the game
   looked like an underline under every letter and digit. Noise, smoke and sparks keep model alpha.
+  The game draws letters about a texel past their texture, repeating the clamped last row: a
+  faint last row cut at half coverage then left short streaks under the letters, and the round
+  bottom of C, G and S, upscaled crisp, a tail like a cedilla. A clamped edge without fully solid
+  texels (95%) is taken as the anti-aliased end of the shape and padded with nothing, so the last
+  upscaled row is empty; a solid edge (big letters are cut into 16x8 strips) carries on.
 - **skipped**: textures of 32 texels or more with under 5% of their texels visible (`--skip-sparse`).
   These are the radar, which the game redraws every frame: a full playthrough dumped 9760 frames of
   it, each with its own hash, so a replacement would almost never match again and the pack grew to

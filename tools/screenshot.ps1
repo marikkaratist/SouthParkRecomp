@@ -11,7 +11,8 @@ param(
     [string]$Name = "shot",
     [int]$Burst = 1,              # shots taken in quick succession at each time
     [string[]]$GameArgs = @(),    # extra switches for the game, e.g. --no-hints
-    [switch]$Launcher             # stay in the launcher instead of starting the game
+    [switch]$Launcher,            # stay in the launcher instead of starting the game
+    [string]$WorkingDir = ""      # folder to start the game in (a portable copy needs its own folder)
 )
 $root = Split-Path $PSScriptRoot -Parent
 $log = Join-Path $root "rom\run.log"
@@ -42,7 +43,7 @@ public static class SpWindow {
 $arguments = @("--rom", "`"$root\rom\southpark.us.z64`"")
 if (-not $Launcher) { $arguments += "--autostart" }
 $arguments += @("--log", "`"$log`"") + $GameArgs
-$process = Start-Process -FilePath "$root\$BuildDir\SouthParkRecompiled.exe" -ArgumentList $arguments -WorkingDirectory $root -PassThru
+$process = Start-Process -FilePath "$root\$BuildDir\SouthParkRecompiled.exe" -ArgumentList $arguments -WorkingDirectory $(if ($WorkingDir) { $WorkingDir } else { $root }) -PassThru
 $started = Get-Date
 foreach ($second in ($At | Sort-Object)) {
     while (((Get-Date) - $started).TotalSeconds -lt $second -and -not $process.HasExited) { Start-Sleep -Milliseconds 200 }

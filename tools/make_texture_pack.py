@@ -269,6 +269,48 @@ def is_shape(a):
     return (rim & dilate(solid)).sum() >= 0.75 * rim.sum() and count_blobs(a >= top * 0.5, 6) <= 6
 
 
+def open_edges(a, meta):
+    """The clamped edges of a shape where it ends, as (axis, side) pairs. Past a clamped edge the
+    game repeats the last row or column, and the letters are drawn about a texel beyond their
+    texture: a faint anti-aliasing row at the bottom showed as a streak under each letter, the
+    round bottom of C, G or S as a tail like a cedilla. An edge without fully solid texels is the
+    anti-aliased end of the shape; one with solid texels (a big letter cut into strips) carries
+    on into the next piece."""
+    top = int(a.max())
+    edges = []
+    for axis, clamp in ((1, meta["clamp_s"]), (0, meta["clamp_t"])):
+        if clamp:
+            for side, edge in ((0, 0), (1, a.shape[axis] - 1)):
+                if np.take(a, edge, axis).max() < top * 0.95:
+                    edges.append((axis, side))
+    return edges
+
+
+def pad_shape(a, meta):
+    """Pads a shape's alpha for shape_alpha, the way the game samples it, except that past an
+    edge where the shape ends there is nothing."""
+    ends = open_edges(a, meta)
+    for axis, clamp, mirror in ((1, meta["clamp_s"], meta["mirror_s"]), (0, meta["clamp_t"], meta["mirror_t"])):
+        padded = pad_axis(a, axis, clamp, mirror)
+        for side in (0, 1):
+            if (axis, side) in ends:
+                index = [slice(None)] * 2
+                index[axis] = slice(0, PAD) if side == 0 else slice(PAD + a.shape[axis], None)
+                padded[tuple(index)] = 0
+        a = padded
+    return a
+
+
+def clear_open_edges(a_hd, native_a, meta):
+    """Empties the outermost upscaled row or column at the edges where the shape ends: the game
+    repeats it past the edge, and a letter reaching that close to the edge would get a tail."""
+    for axis, side in open_edges(native_a, meta):
+        index = [slice(None)] * 2
+        index[axis] = 0 if side == 0 else -1
+        a_hd[tuple(index)] = 0
+    return a_hd
+
+
 def shape_alpha(a, scale):
     """The alpha of a shape, upscaled as an outline: a smooth enlargement cut at half coverage,
     with a one-pixel soft edge. The model takes a faint anti-aliasing row (under the font's
@@ -345,6 +387,8 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
         else:
             g = "flat"
         group_of[h] = g
+        if alpha_kind[h] == "shape":
+            shapes[h] = pad_shape(a, meta)
         for axis, clamp, mirror in ((1, meta["clamp_s"], meta["mirror_s"]), (0, meta["clamp_t"], meta["mirror_t"])):
             rgb = pad_axis(rgb, axis, clamp, mirror)
             a = pad_axis(a, axis, clamp, mirror)
@@ -355,9 +399,7 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
             rgb = rgb.repeat(2, 0).repeat(2, 1)
             a = a.repeat(2, 0).repeat(2, 1)
         Image.fromarray(rgb, "RGB").save(dirs[g]["stage", "rgb"] / f"{h}.png")
-        if alpha_kind[h] == "shape":
-            shapes[h] = a if h not in prescaled else a[::2, ::2]   # padded, at the original size
-        elif alpha_kind[h] != "opaque":
+        if alpha_kind[h] not in ("opaque", "shape"):
             Image.fromarray(np.stack([a, a, a], -1), "RGB").save(dirs[g]["stage", "alpha"] / f"{h}.png")
 
     for g, m in groups.items():
@@ -384,6 +426,7 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
         else:
             if kind == "shape":
                 a = shape_alpha(shapes[h], scale)[PAD * scale:-PAD * scale, PAD * scale:-PAD * scale]
+                a = clear_open_edges(a, native[..., 3], meta)
             else:
                 a = load("alpha", "L")
             if kind == "binary":
