@@ -175,6 +175,11 @@ namespace {
 
     constexpr float hud_middle = 0.06f;     // half-width of the strip that counts as "the middle"
     constexpr float hud_gap = 0.12f;        // items closer than this, side by side, are one item
+    // An item whose middle is this far off the screen's middle belongs to that side even when it
+    // reaches into the middle strip: the weapon portraits with a long weapon name under them
+    // ("TOILET PLUNGER LAUNCHER" ends just short of the middle). Centred messages and the pause
+    // menu have their middle at the screen's.
+    constexpr float hud_anchored = 0.3f;
     // Where the weapon icon's right edge goes: as far in from the right as the radar's left edge
     // (-0.95 at rest) is from the left.
     constexpr float weapon_icon_right = 0.95f;
@@ -758,7 +763,9 @@ void southpark::add_interpolation_hints(uint8_t* rdram, OSTask* task) {
     for (const HudQuad& quad : quads) {
         const ItemBox& item = items[quad.group];
         const float left = item.left, right = item.right;
-        const int side = right < -hud_middle ? -1 : (left > hud_middle ? 1 : 0);
+        const float centre = (left + right) * 0.5f;
+        const int side = (right < -hud_middle || centre < -hud_anchored) ? -1
+                       : (left > hud_middle || centre > hud_anchored) ? 1 : 0;
         // The weapon icon: moved right, in quarter pixels of the picture.
         int32_t extra = 0;
         if (side > 0 && item.highest < 0.0f && !item.has_quads) {

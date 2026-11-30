@@ -31,7 +31,10 @@ namespace {
 
 // --mash <seconds>: for that long after the first controller read, START and A are pressed
 // in turn, twice a second. Gets an unattended run through the title screens and into a level.
+// --press <mask>: after that, the buttons in the mask (N64 bits, e.g. 0x4000 for B) are pressed
+// for a moment every three seconds.
 static int mash_seconds = 0;
+static uint16_t press_mask = 0;
 
 uint16_t southpark::dev::mashed_buttons() {
     if (mash_seconds <= 0) {
@@ -43,6 +46,9 @@ uint16_t southpark::dev::mashed_buttons() {
         // Afterwards, for half a minute, one START every four seconds: skips a cutscene that
         // was still to come; in the level it pauses and resumes.
         const auto late = elapsed - mash_seconds * 1000LL;
+        if (press_mask != 0) {
+            return late % 3000 < 80 ? press_mask : 0;
+        }
         return (late < 30000 && late % 4000 < 80) ? 0x1000 : 0;
     }
     const auto phase = elapsed % 500;
@@ -190,6 +196,9 @@ void southpark::dev::parse_args(int argc, char** argv) {
         }
         else if (std::strcmp(argv[i], "--mash") == 0 && i + 1 < argc) {
             mash_seconds = std::atoi(argv[++i]);
+        }
+        else if (std::strcmp(argv[i], "--press") == 0 && i + 1 < argc) {
+            press_mask = static_cast<uint16_t>(std::strtoul(argv[++i], nullptr, 0));
         }
         else if (std::strcmp(argv[i], "--trace-camera") == 0) {
             southpark::trace_camera(true);
