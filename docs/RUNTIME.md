@@ -329,7 +329,10 @@ hints):
 - an element entirely left or right of the middle is pinned to that edge of the window: for quads
   with RT64's viewport alignment (`G_EX_SETVIEWPORTALIGN` and a repeated viewport command), for
   rectangles with `G_EX_SETRECTALIGN`; while it is drawn the scissor is opened to the whole window.
-  An element crossing the middle (the pause menu, a centred message) is left alone.
+  An element crossing the middle (the pause menu, a centred message) is left alone, unless its own
+  middle is more than `hud_anchored` (0.3) off the screen's: the weapon portraits with
+  "TOILET PLUNGER LAUNCHER" under them reach x -0.03 and, taken as a middle element, jumped back
+  into the 4:3 picture for as long as the weapon change was shown.
 The commands are inserted through short lists in memory at `0x80FE0000` (they live for one frame).
 Setting: General → HUD Placement (Edges / Middle).
 
@@ -340,7 +343,9 @@ corners horizontally to the window's shape (with a 5% margin) before they are tu
 coordinates.
 
 Helper: `--mash <sec>` presses START and A alternately so that an automatic start reaches a level
-by itself (`tools/run_game.ps1 -Mash`, `tools/screenshot.ps1 -GameArgs`).
+by itself (`tools/run_game.ps1 -Mash`, `tools/screenshot.ps1 -GameArgs`). `--press <mask>` (N64
+button bits, `0x4000` is B, the weapon change) then presses those buttons every three seconds
+instead; with `--trace-camera` every HUD element is printed with its extent and side.
 
 Tested with level captures in a 16:9 window: the portrait, radar and health move to the left edge,
 ammunition and score to the right, the pause menu stays centred. Not tested at the time: culling
@@ -577,6 +582,13 @@ for every texture, once, the whole TMEM (`<hash>.v<version>.tmem`), the tile par
   the chroma is corrected to the original's at the original resolution while the upscaled brightness
   is kept (faint details came out tinted: the light grey pupils in the portraits turned red); textures
   that are grey in the original (I, IA) stay grey.
+- **shapes**: a texture whose soft alpha is a solid shape with an anti-aliased rim (at least 75% of
+  the partly transparent texels touch a solid one, at most 6 separate shapes at half coverage: the
+  fonts, digits, pieces of sprites; 281 of the 464 soft-alpha textures in the 11171-texture dump)
+  does not send its alpha through the model. It is enlarged bicubically and cut at half coverage with
+  a one-pixel soft edge. The font letters have a faint row (alpha 20%) under them; the model drew it,
+  doubled and edge-padded, as a thin line of its own a few pixels below the letter, which in the game
+  looked like an underline under every letter and digit. Noise, smoke and sparks keep model alpha.
 - **skipped**: textures of 32 texels or more with under 5% of their texels visible (`--skip-sparse`).
   These are the radar, which the game redraws every frame: a full playthrough dumped 9760 frames of
   it, each with its own hash, so a replacement would almost never match again and the pack grew to

@@ -94,7 +94,8 @@ Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Ban
 
 Textures are matched by their RT64 hash, so play through every place you want covered before
 building; anything not dumped keeps its original look. Tiling textures stay seamless and
-transparent edges get no halo. Small textures (32 texels or less) are doubled with
+transparent edges get no halo; letters and other solid shapes get their outline from the original
+rather than from the model, so no stray line appears under them. Small textures (32 texels or less) are doubled with
 nearest-neighbour before the upscaler so one-texel details such as pupils in the portraits survive.
 To fix a texture by hand, find it in `C:\sp\work\native` (each file is named by its hash), put your
 version under the same name into `C:\sp\work\overrides` (any size) and run the `pack` step again;

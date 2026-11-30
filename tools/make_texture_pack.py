@@ -21,6 +21,9 @@ Steps:
            with nearest-neighbour: to the model a one-texel detail such as a pupil in a 32x32
            portrait looks like noise and is smoothed away, a 2x2 block survives. The result is
            brought back down to --scale.
+           Letters, digits and other solid shapes with an anti-aliased rim keep their outline from
+           the original instead (smooth enlargement cut at half coverage): the model drew the
+           font's faint bottom row as a separate line under each letter.
   pack     writes rt64.json (textures matched by their RT64 hash) and mod.json, then runs
            RT64's texture_packer to make the .rtz.
 
@@ -223,6 +226,61 @@ def fix_colour(rgb, reference):
     return from_ycc(y, cb, cr)
 
 
+def dilate(mask):
+    padded = np.pad(mask, 1)
+    out = np.zeros_like(mask)
+    for dy in range(3):
+        for dx in range(3):
+            out |= padded[dy:dy + mask.shape[0], dx:dx + mask.shape[1]]
+    return out
+
+
+def count_blobs(mask, limit):
+    """Connected areas (8-neighbour) of a mask, counting stops past limit."""
+    seen = np.zeros_like(mask)
+    count = 0
+    for y, x in zip(*np.nonzero(mask)):
+        if seen[y, x]:
+            continue
+        count += 1
+        if count > limit:
+            break
+        seen[y, x] = True
+        stack = [(y, x)]
+        while stack:
+            cy, cx = stack.pop()
+            for ny in range(max(cy - 1, 0), min(cy + 2, mask.shape[0])):
+                for nx in range(max(cx - 1, 0), min(cx + 2, mask.shape[1])):
+                    if mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+    return count
+
+
+def is_shape(a):
+    """A solid shape with an anti-aliased rim: a letter, a digit, a piece of a sprite. Nearly every
+    partly transparent texel touches a solid one, and there are only a few separate shapes (noise
+    and smoke have dozens of specks, or broad soft areas)."""
+    top = int(a.max())
+    solid = a >= top * 0.8
+    rim = (a > 0) & ~solid
+    if not rim.any() or not solid.any():
+        return False
+    return (rim & dilate(solid)).sum() >= 0.75 * rim.sum() and count_blobs(a >= top * 0.5, 6) <= 6
+
+
+def shape_alpha(a, scale):
+    """The alpha of a shape, upscaled as an outline: a smooth enlargement cut at half coverage,
+    with a one-pixel soft edge. The model takes a faint anti-aliasing row (under the font's
+    letters) for a stroke of its own and draws it as a thin line apart from the letter; cut at
+    half coverage it is part of the edge, as it was drawn to be."""
+    top = float(a.max())
+    big = resize_f(a.astype(np.float32), (a.shape[1] * scale, a.shape[0] * scale), Image.BICUBIC)
+    ramp = 0.12 * top
+    t = ((big - 0.5 * top + ramp) / (2 * ramp)).clip(0, 1)
+    return (t * t * (3 - 2 * t) * top).round().astype(np.uint8)
+
+
 def run_esrgan(esrgan, model, scale, src, dst, torch_python):
     dst.mkdir(parents=True, exist_ok=True)
     if Path(model).suffix.lower() in MODEL_FILES:
@@ -270,7 +328,7 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
         for d in g.values():
             d.mkdir(parents=True)
 
-    alpha_kind, group_of, prescaled, sparse = {}, {}, set(), 0
+    alpha_kind, group_of, prescaled, shapes, sparse = {}, {}, set(), {}, 0
     for h, meta in index.items():
         rgba = np.array(Image.open(work / "native" / f"{h}.png").convert("RGBA"))
         if min(rgba.shape[:2]) < min_size:
@@ -279,7 +337,8 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
         if min(rgba.shape[:2]) >= 32 and (a > 0).mean() < skip_sparse:
             sparse += 1  # a few dots on a transparent field: the radar, redrawn every frame
             continue
-        alpha_kind[h] = "opaque" if (a == 255).all() else ("binary" if np.isin(a, (0, 255)).all() else "soft")
+        alpha_kind[h] = "opaque" if (a == 255).all() else ("binary" if np.isin(a, (0, 255)).all() else
+                                                           ("shape" if is_shape(a) else "soft"))
         rgb = bleed_colour(rgba)
         if "detailed" in groups and h not in force["flat"] and (h in force["detailed"] or is_detailed(rgba, rgb)):
             g = "detailed"
@@ -296,7 +355,9 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
             rgb = rgb.repeat(2, 0).repeat(2, 1)
             a = a.repeat(2, 0).repeat(2, 1)
         Image.fromarray(rgb, "RGB").save(dirs[g]["stage", "rgb"] / f"{h}.png")
-        if alpha_kind[h] != "opaque":
+        if alpha_kind[h] == "shape":
+            shapes[h] = a if h not in prescaled else a[::2, ::2]   # padded, at the original size
+        elif alpha_kind[h] != "opaque":
             Image.fromarray(np.stack([a, a, a], -1), "RGB").save(dirs[g]["stage", "alpha"] / f"{h}.png")
 
     for g, m in groups.items():
@@ -321,13 +382,16 @@ def cmd_upscale(work, esrgan, model, model_detailed, scale, min_size, prescale_m
         if kind == "opaque":
             a = np.full(rgb.shape[:2], 255, np.uint8)
         else:
-            a = load("alpha", "L")
+            if kind == "shape":
+                a = shape_alpha(shapes[h], scale)[PAD * scale:-PAD * scale, PAD * scale:-PAD * scale]
+            else:
+                a = load("alpha", "L")
             if kind == "binary":
                 a = np.where(a >= 128, 255, 0).astype(np.uint8)
             # The model draws dark outlines where the colour meets the bled-in background; along a
             # transparent edge they show as a dark fringe (under letters, for one). Take the edge
             # colour from the solid inside instead.
-            solid = a >= 240
+            solid = a >= 0.94 * a.max()
             if solid.any():
                 rgb = bleed_colour(np.dstack([rgb, np.where(solid, 255, 0).astype(np.uint8)]))
         rgb = fix_colour(rgb, bleed_colour(native))
