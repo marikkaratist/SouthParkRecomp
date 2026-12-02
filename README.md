@@ -71,7 +71,9 @@ Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Ban
    ```
    The folder is optional: with just `--dump-textures` (handy as an extra launch argument in a
    launcher such as Playnite) the dump goes to `%LOCALAPPDATA%\SouthParkRecompiled\texture_dump`.
-   Textures already in the folder are not written again, so you can dump over several sessions.
+   Textures already in the folder are not written again, so you can dump over several sessions. The
+   files are written in the background, but leave the switch off for normal play: the radar is a new
+   texture almost every frame, so the folder keeps growing.
 2. Decode, upscale 4x and pack (Python with numpy and Pillow):
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <path to realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe
@@ -139,7 +141,7 @@ Submodules: `git submodule update --init --recursive`, then apply the changes fr
 
 ```
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch
-git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch
+git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
 ```
 

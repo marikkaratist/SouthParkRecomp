@@ -72,6 +72,8 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
    Папку можно не указывать: с одним `--dump-textures` (удобно как аргумент запуска в лаунчере,
    например в Playnite) дамп идёт в `%LOCALAPPDATA%\SouthParkRecompiled\texture_dump`.
    Текстуры, которые уже есть в папке, повторно не пишутся, так что дамп можно собирать за несколько заходов.
+   Файлы пишутся в фоне, но для обычной игры ключ лучше не ставить: радар почти каждый кадр даёт новую
+   текстуру, и папка всё время растёт.
 2. Декодирование, апскейл в 4 раза и упаковка (Python с numpy и Pillow):
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <путь к realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe
@@ -140,7 +142,7 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
 
 ```
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch
-git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch
+git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
 ```
 

@@ -199,6 +199,7 @@ show as "dirty"). After `git submodule update` they must be applied again:
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch
 git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch
 git -C lib/rt64 apply ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch
+git -C lib/rt64 apply ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
@@ -560,6 +561,16 @@ non-ASCII user profile works), which the renderer reads when it starts
 (`runtime-patches/0006`) and turns on RT64's texture dump, as the inspector's "Dump textures" does:
 for every texture, once, the whole TMEM (`<hash>.v<version>.tmem`), the tile parameters
 (`.tile.json`) and the RDRAM it came from (`.rice.*`, for Rice hashes).
+
+RT64 wrote those four to six files on the RDP thread the moment a new texture was loaded, and
+remembered what it had dumped only until the program closed. The game stuttered with the dump on:
+the radar is a new texture almost every frame (41607 of 43754 dumped textures), every launch wrote
+everything again, and the folder had grown to 270 000 files, where creating one is slow (and each
+new file is scanned by the antivirus). `runtime-patches/0007` keeps only the copying on the RDP
+thread (TMEM, the RDRAM slices, the load and tile parameters, a few kilobytes) and hands it to a
+writer thread, which first lists the `.tile.json` files already in the folder and skips those
+textures. A second run of the same start wrote 30 files instead of 2828; the dumps decode exactly as
+before.
 
 `tools/make_texture_pack.py` turns that into a pack:
 - **decode**: samples the TMEM dump exactly like RT64's `sampleTMEM` (`shaders/TextureDecoder.hlsli`):

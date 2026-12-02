@@ -1,0 +1,341 @@
+diff --git a/src/hle/rt64_rdp_tmem.cpp b/src/hle/rt64_rdp_tmem.cpp
+index 6051f4e..8304602 100644
+--- a/src/hle/rt64_rdp_tmem.cpp
++++ b/src/hle/rt64_rdp_tmem.cpp
+@@ -6,6 +6,16 @@
+ 
+ #include <cassert>
+ #include <cinttypes>
++#include <condition_variable>
++#include <deque>
++#include <fstream>
++#include <functional>
++#include <mutex>
++#include <sstream>
++#include <string>
++#include <thread>
++#include <unordered_set>
++#include <vector>
+ 
+ #include "xxHash/xxh3.h"
+ 
+@@ -65,6 +75,120 @@ namespace RT64 {
+         return hash;
+     }
+ 
++    // TextureDumpWriter
++
++    struct TextureDumpWriter {
++        struct File {
++            std::string suffix;
++            std::string bytes;
++            bool binary;
++        };
++
++        struct Job {
++            std::filesystem::path directory;
++            std::string baseName;
++            std::vector<File> files;    // in writing order; the tile JSON comes last
++        };
++
++        // Jobs waiting beyond this are dropped (and dumped again when the texture shows up next time).
++        static constexpr size_t MaxQueuedJobs = 4096;
++
++        std::mutex mutex;
++        std::condition_variable condition;
++        std::deque<std::function<Job()>> queue;
++        bool stopping = false;
++        std::thread thread;
++
++        // Names ("<hash>.v<version>") of the dumps already in the scanned folder, so that a new
++        // launch doesn't write the same textures again.
++        std::filesystem::path scannedDirectory;
++        std::unordered_set<std::string> onDisk;
++
++        TextureDumpWriter() {
++            thread = std::thread(&TextureDumpWriter::loop, this);
++        }
++
++        ~TextureDumpWriter() {
++            {
++                std::unique_lock lock(mutex);
++                stopping = true;
++            }
++
++            condition.notify_all();
++            thread.join();
++        }
++
++        bool push(std::function<Job()> &&job) {
++            {
++                std::unique_lock lock(mutex);
++                if (queue.size() >= MaxQueuedJobs) {
++                    return false;
++                }
++
++                queue.emplace_back(std::move(job));
++            }
++
++            condition.notify_one();
++            return true;
++        }
++
++        void scan(const std::filesystem::path &directory) {
++            scannedDirectory = directory;
++            onDisk.clear();
++            const std::string tileSuffix = ".tile.json";
++            std::error_code ec;
++            for (std::filesystem::directory_iterator it(directory, ec), end; !ec && (it != end); it.increment(ec)) {
++                const std::string name = it->path().filename().string();
++                if ((name.size() > tileSuffix.size()) && (name.compare(name.size() - tileSuffix.size(), tileSuffix.size(), tileSuffix) == 0)) {
++                    onDisk.insert(name.substr(0, name.size() - tileSuffix.size()));
++                }
++            }
++
++            fprintf(stderr, "RT64: %zu textures already in the dump folder are not written again\n", onDisk.size());
++        }
++
++        void write(const Job &job) {
++            if (job.directory != scannedDirectory) {
++                scan(job.directory);
++            }
++
++            if (onDisk.find(job.baseName) != onDisk.end()) {
++                return;
++            }
++
++            for (const File &file : job.files) {
++                std::ofstream stream(job.directory / (job.baseName + file.suffix), file.binary ? std::ios::binary : std::ios::out);
++                if (stream.is_open()) {
++                    stream.write(file.bytes.data(), std::streamsize(file.bytes.size()));
++                }
++            }
++
++            onDisk.insert(job.baseName);
++        }
++
++        void loop() {
++            while (true) {
++                std::function<Job()> job;
++                {
++                    std::unique_lock lock(mutex);
++                    condition.wait(lock, [this]() { return stopping || !queue.empty(); });
++                    if (queue.empty()) {
++                        return;     // stopping, and everything queued has been written
++                    }
++
++                    job = std::move(queue.front());
++                    queue.pop_front();
++                }
++
++                write(job());
++            }
++        }
++    };
++
++    TextureManager::TextureManager() = default;
++
++    TextureManager::~TextureManager() = default;
++
+     void TextureManager::dumpTexture(uint64_t hash, State *state, const LoadTile &loadTile, uint16_t width, uint16_t height, uint32_t tlut) {
+         if (dumpedSet.find(hash) != dumpedSet.end()) {
+             return;
+@@ -72,20 +196,18 @@ namespace RT64 {
+ 
+         // Insert into set regardless of whether the dump is successful or not.
+         dumpedSet.insert(hash);
+-        
+-        // Dump the entirety of TMEM.
++
+         char baseName[64];
+         snprintf(baseName, sizeof(baseName), "%016" PRIx64 ".v%u", hash, TMEMHasher::CurrentHashVersion);
+-        std::filesystem::path dumpTmemPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".tmem");
+-        std::ofstream dumpTmemStream(dumpTmemPath, std::ios::binary);
+-        if (dumpTmemStream.is_open()) {
+-            const char *TMEM = reinterpret_cast<const char *>(state->rdp->TMEM);
+-            dumpTmemStream.write(TMEM, RDP_TMEM_BYTES);
+-            dumpTmemStream.close();
+-        }
+ 
+-        // Dump the RDRAM last loaded into the TMEM address pointed to by the tile. Required for generating hashes used by Rice.
+-        const LoadOperation &loadOp = state->rdp->rice.lastLoadOpByTMEM[loadTile.tmem];
++        // Only the copying happens here, on the RDP thread: TMEM, the RDRAM the texture and its palette
++        // were loaded from, and the load and tile parameters. Formatting and writing the files is left
++        // to the dump thread.
++        const char *TMEM = reinterpret_cast<const char *>(state->rdp->TMEM);
++        std::string tmemBytes(TMEM, RDP_TMEM_BYTES);
++
++        // The RDRAM last loaded into the TMEM address pointed to by the tile. Required for generating hashes used by Rice.
++        const LoadOperation loadOp = state->rdp->rice.lastLoadOpByTMEM[loadTile.tmem];
+         uint32_t rdramStart = loadOp.texture.address;
+         uint32_t rdramCount = 0;
+         uint32_t commonBytesOffset = (loadOp.tile.uls >> 2) << loadOp.texture.siz >> 1;
+@@ -100,42 +222,27 @@ namespace RT64 {
+         }
+         else if (loadOp.type == LoadOperation::Type::Tile) {
+             uint32_t rowCount = 1 + ((loadOp.tile.lrt >> 2) - (loadOp.tile.ult >> 2));
+-            uint32_t tileWidth = ((loadOp.tile.lrs >> 2) - (loadOp.tile.uls >> 2));
+-            uint32_t wordsPerRow = (tileWidth >> (4 - loadOp.tile.siz)) + 1;
+             rdramStart = loadOp.texture.address + commonBytesOffset + commonBytesPerRow * (loadOp.tile.ult >> 2);
+             rdramCount = rowCount * commonBytesPerRow;
+         }
+-        
++
+         // Dump more RDRAM if necessary if it doesn't cover what the tile could possibly sample.
+         uint32_t loadTileBpr = width << loadTile.siz >> 1;
+         rdramCount = std::max(rdramCount, std::max(loadTileBpr, commonBytesPerRow) * height);
+ 
++        const char *RDRAM = reinterpret_cast<const char *>(state->RDRAM);
++        std::string rdramBytes;
+         if (rdramCount > 0) {
+-            std::filesystem::path dumpRdramPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".rice.rdram");
+-            std::ofstream dumpRdramStream(dumpRdramPath, std::ios::binary);
+-            if (dumpRdramStream.is_open()) {
+-                const char *RDRAM = reinterpret_cast<const char *>(state->RDRAM);
+-                dumpRdramStream.write(&RDRAM[rdramStart], rdramCount);
+-                dumpRdramStream.close();
+-            }
+-
+-            std::filesystem::path dumpRdramInfoPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".rice.json");
+-            std::ofstream dumpRdramInfoStream(dumpRdramInfoPath);
+-            if (dumpRdramInfoStream.is_open()) {
+-                json jroot;
+-                jroot["tile"] = loadOp.tile;
+-                jroot["type"] = loadOp.type;
+-                jroot["texture"] = loadOp.texture;
+-                dumpRdramInfoStream << std::setw(4) << jroot << std::endl;
+-                dumpRdramInfoStream.close();
+-            }
++            rdramBytes.assign(&RDRAM[rdramStart], rdramCount);
+         }
+-        
+-        // Repeat a similar process for dumping the palette.
++
++        // Repeat a similar process for the palette.
++        LoadOperation paletteLoadOp = {};
++        std::string paletteBytes;
+         if (tlut > 0) {
+             const bool CI4 = (loadTile.siz == G_IM_SIZ_4b);
+             const int32_t paletteTMEM = (RDP_TMEM_WORDS >> 1) + (CI4 ? (loadTile.palette << 4) : 0);
+-            const LoadOperation &paletteLoadOp = state->rdp->rice.lastLoadOpByTMEM[paletteTMEM];
++            paletteLoadOp = state->rdp->rice.lastLoadOpByTMEM[paletteTMEM];
+             uint32_t paletteBytesOffset = (paletteLoadOp.tile.uls >> 2) << paletteLoadOp.texture.siz >> 1;
+             uint32_t paletteBytesPerRow = paletteLoadOp.texture.width << paletteLoadOp.texture.siz >> 1;
+             const uint32_t rowCount = 1 + ((paletteLoadOp.tile.lrt >> 2) - (paletteLoadOp.tile.ult >> 2));
+@@ -143,31 +250,51 @@ namespace RT64 {
+             uint32_t paletteRdramStart = paletteLoadOp.texture.address + paletteBytesOffset + paletteBytesPerRow * (paletteLoadOp.tile.ult >> 2);
+             uint32_t paletteRdramCount = (rowCount - 1) * paletteBytesPerRow + (wordsPerRow << 3);
+             if (paletteRdramCount > 0) {
+-                std::filesystem::path dumpPaletteRdramPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".rice.palette.rdram");
+-                std::ofstream dumpPaletteRdramStream(dumpPaletteRdramPath, std::ios::binary);
+-                if (dumpPaletteRdramStream.is_open()) {
+-                    const char *RDRAM = reinterpret_cast<const char *>(state->RDRAM);
+-                    dumpPaletteRdramStream.write(&RDRAM[paletteRdramStart], paletteRdramCount);
+-                    dumpPaletteRdramStream.close();
+-                }
++                paletteBytes.assign(&RDRAM[paletteRdramStart], paletteRdramCount);
++            }
++        }
++
++        if (dumpWriter == nullptr) {
++            dumpWriter = std::make_unique<TextureDumpWriter>();
++        }
++
++        auto makeJob = [directory = state->dumpingTexturesDirectory, name = std::string(baseName), tmemBytes = std::move(tmemBytes),
++            rdramBytes = std::move(rdramBytes), paletteBytes = std::move(paletteBytes), loadOp, paletteLoadOp, loadTile, width, height, tlut]() {
++            auto jsonText = [](const json &jroot) {
++                std::ostringstream stream;
++                stream << std::setw(4) << jroot << std::endl;
++                return stream.str();
++            };
++
++            TextureDumpWriter::Job job;
++            job.directory = directory;
++            job.baseName = name;
++
++            // The entirety of TMEM.
++            job.files.push_back({ ".tmem", tmemBytes, true });
++
++            if (!rdramBytes.empty()) {
++                json jroot;
++                jroot["tile"] = loadOp.tile;
++                jroot["type"] = loadOp.type;
++                jroot["texture"] = loadOp.texture;
++                job.files.push_back({ ".rice.rdram", rdramBytes, true });
++                job.files.push_back({ ".rice.json", jsonText(jroot), false });
+             }
+ 
+-            std::filesystem::path dumpPaletteRdramInfoPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".rice.palette.json");
+-            std::ofstream dumpPaletteRdramInfoStream(dumpPaletteRdramInfoPath);
+-            if (dumpPaletteRdramInfoStream.is_open()) {
++            if (tlut > 0) {
+                 json jroot;
+                 jroot["tile"] = paletteLoadOp.tile;
+                 jroot["type"] = paletteLoadOp.type;
+                 jroot["texture"] = paletteLoadOp.texture;
+-                dumpPaletteRdramInfoStream << std::setw(4) << jroot << std::endl;
+-                dumpPaletteRdramInfoStream.close();
++                if (!paletteBytes.empty()) {
++                    job.files.push_back({ ".rice.palette.rdram", paletteBytes, true });
++                }
++
++                job.files.push_back({ ".rice.palette.json", jsonText(jroot), false });
+             }
+-        }
+ 
+-        // Dump the parameters of the tile into a JSON file.
+-        std::filesystem::path dumpTilePath = state->dumpingTexturesDirectory / (std::string(baseName) + ".tile.json");
+-        std::ofstream dumpTileStream(dumpTilePath);
+-        if (dumpTileStream.is_open()) {
++            // The parameters of the tile, last: a dump counts as written once this file is there.
+             json jroot;
+             jroot["tile"] = loadTile;
+             jroot["width"] = width;
+@@ -184,8 +311,12 @@ namespace RT64 {
+                 jroot["tlut"] = LoadTLUT::None;
+             }
+ 
+-            dumpTileStream << std::setw(4) << jroot << std::endl;
+-            dumpTileStream.close();
++            job.files.push_back({ ".tile.json", jsonText(jroot), false });
++            return job;
++        };
++
++        if (!dumpWriter->push(std::move(makeJob))) {
++            dumpedSet.erase(hash);  // the queue is full; dump it the next time the texture is used
+         }
+     }
+ 
+diff --git a/src/hle/rt64_rdp_tmem.h b/src/hle/rt64_rdp_tmem.h
+index 3708220..8d42fe8 100644
+--- a/src/hle/rt64_rdp_tmem.h
++++ b/src/hle/rt64_rdp_tmem.h
+@@ -4,6 +4,7 @@
+ 
+ #pragma once
+ 
++#include <memory>
+ #include <set>
+ 
+ #include "hle/rt64_draw_call.h"
+@@ -12,10 +13,20 @@
+ namespace RT64 {
+     struct State;
+ 
++    struct TextureDumpWriter;
++
+     struct TextureManager {
+         std::set<uint64_t> hashSet;
+         std::set<uint64_t> dumpedSet;
+ 
++        // Texture dumps are written by a thread of their own: writing four to six files for each new
++        // texture on the RDP thread made the game stutter, constantly so when a texture is redrawn
++        // every frame (a radar) and the dump folder holds many thousands of files.
++        std::unique_ptr<TextureDumpWriter> dumpWriter;
++
++        TextureManager();
++        ~TextureManager();
++
+         void uploadEmpty(State *state, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint64_t replacementHash);
+         uint64_t uploadTMEM(State *state, const LoadTile &loadTile, TextureCache *textureCache, uint64_t creationFrame, uint16_t byteOffset, uint16_t byteCount, uint16_t width, uint16_t height, uint32_t tlut);
+         uint64_t uploadTexture(State *state, const LoadTile &loadTile, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint32_t tlut);

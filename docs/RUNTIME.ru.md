@@ -198,6 +198,7 @@ RSP читает из этих банков таблицы ADPCM и приним
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch
 git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch
 git -C lib/rt64 apply ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch
+git -C lib/rt64 apply ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
@@ -549,6 +550,15 @@ SP_MATERIAL_LIMIT=30 SP_ITEM_LIMIT=100, кадр полный. С --trace-input 
 (`runtime-patches/0006`) и включает дамп текстур RT64, как кнопка «Dump textures» в инспекторе: для
 каждой текстуры один раз весь TMEM (`<хеш>.v<версия>.tmem`), параметры тайла (`.tile.json`) и
 RDRAM, откуда она пришла (`.rice.*`, для хешей Rice).
+
+RT64 писал эти четыре–шесть файлов в потоке RDP в момент загрузки новой текстуры и помнил, что уже
+записано, только до закрытия программы. С включённым дампом игра заикалась: радар почти каждый кадр
+даёт новую текстуру (41607 из 43754 текстур дампа), каждый запуск писал всё заново, а папка выросла
+до 270 000 файлов, где создание файла медленное (и каждый новый файл проверяет антивирус).
+`runtime-patches/0007` оставляет в потоке RDP только копирование (TMEM, куски RDRAM, параметры
+загрузки и тайла, несколько килобайт) и передаёт его потоку записи, который сначала читает список
+`.tile.json`, уже лежащих в папке, и такие текстуры пропускает. Повторный прогон того же начала
+записал 30 файлов вместо 2828; дамп декодируется так же, как раньше.
 
 `tools/make_texture_pack.py` делает из этого пак:
 - **decode**: читает дамп TMEM в точности как `sampleTMEM` в RT64 (`shaders/TextureDecoder.hlsli`):
