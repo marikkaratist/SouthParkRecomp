@@ -572,6 +572,14 @@ writer thread, which first lists the `.tile.json` files already in the folder an
 textures. A second run of the same start wrote 30 files instead of 2828; the dumps decode exactly as
 before.
 
+The radar is not dumped at all. Each texture's source is its RDRAM address, size and format; all
+41559 radar frames came from one (`00cfe6c0 64 64 2 2`), while no other source gave more than 5
+different textures over all sessions. A source that gives more than 16 new textures in one session
+is written to `rt64_dynamic_textures.txt` in the dump folder (a line per source, more can be added by
+hand) and skipped from then on, in later sessions from the start. Address 0 is left out: the 1x1 to
+8x8 textures there (22 of each size per session) are made by the game, not loaded. In a fresh folder
+the radar stopped after 16 frames.
+
 `tools/make_texture_pack.py` turns that into a pack:
 - **decode**: samples the TMEM dump exactly like RT64's `sampleTMEM` (`shaders/TextureDecoder.hlsli`):
   texel address `y * line*8 + (x << shift) / 2` from `tmem*8`; on odd rows the 32-bit words of a row

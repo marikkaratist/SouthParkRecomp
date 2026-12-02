@@ -1,5 +1,5 @@
 diff --git a/src/hle/rt64_rdp_tmem.cpp b/src/hle/rt64_rdp_tmem.cpp
-index 6051f4e..8304602 100644
+index 6051f4e..6f029e2 100644
 --- a/src/hle/rt64_rdp_tmem.cpp
 +++ b/src/hle/rt64_rdp_tmem.cpp
 @@ -6,6 +6,16 @@
@@ -19,7 +19,7 @@ index 6051f4e..8304602 100644
  
  #include "xxHash/xxh3.h"
  
-@@ -65,6 +75,120 @@ namespace RT64 {
+@@ -65,6 +75,176 @@ namespace RT64 {
          return hash;
      }
  
@@ -36,7 +36,17 @@ index 6051f4e..8304602 100644
 +            std::filesystem::path directory;
 +            std::string baseName;
 +            std::vector<File> files;    // in writing order; the tile JSON comes last
++            std::string dynamicSource;  // instead of files: a line for the list of dynamic sources
 +        };
++
++        // Sources that give a new texture over and over are listed in this file in the dump folder,
++        // one per line ("<address> <width> <height> <fmt> <siz>", as dumpSourceKey writes it), and are
++        // not dumped again in later sessions either. Lines can be added by hand.
++        static constexpr const char *DynamicSourcesFile = "rt64_dynamic_textures.txt";
++        static constexpr uint32_t DynamicSourceLimit = 16;
++
++        std::filesystem::path sourcesDirectory;
++        std::unordered_set<std::string> dynamicSources;     // used only on the RDP thread
 +
 +        // Jobs waiting beyond this are dropped (and dumped again when the texture shows up next time).
 +        static constexpr size_t MaxQueuedJobs = 4096;
@@ -95,7 +105,53 @@ index 6051f4e..8304602 100644
 +            fprintf(stderr, "RT64: %zu textures already in the dump folder are not written again\n", onDisk.size());
 +        }
 +
++        // On the RDP thread: the list of dynamic sources of this folder (a small file, read once).
++        void useDirectory(const std::filesystem::path &directory) {
++            if (directory == sourcesDirectory) {
++                return;
++            }
++
++            sourcesDirectory = directory;
++            dynamicSources.clear();
++            std::ifstream stream(directory / DynamicSourcesFile);
++            std::string line;
++            while (std::getline(stream, line)) {
++                while (!line.empty() && ((line.back() == '\r') || (line.back() == ' '))) {
++                    line.pop_back();
++                }
++
++                if (!line.empty() && (line[0] != '#')) {
++                    dynamicSources.insert(line);
++                }
++            }
++
++            if (!dynamicSources.empty()) {
++                fprintf(stderr, "RT64: %zu dynamic texture sources (%s) are not dumped\n", dynamicSources.size(), DynamicSourcesFile);
++            }
++        }
++
++        bool isDynamic(const std::string &key) const {
++            return dynamicSources.find(key) != dynamicSources.end();
++        }
++
++        void markDynamic(const std::filesystem::path &directory, const std::string &key) {
++            dynamicSources.insert(key);
++            push([directory, key]() {
++                Job job;
++                job.directory = directory;
++                job.dynamicSource = key;
++                return job;
++            });
++        }
++
 +        void write(const Job &job) {
++            if (!job.dynamicSource.empty()) {
++                std::ofstream stream(job.directory / DynamicSourcesFile, std::ios::app);
++                stream << job.dynamicSource << '\n';
++                fprintf(stderr, "RT64: texture source %s gives a new texture every time, no longer dumped\n", job.dynamicSource.c_str());
++                return;
++            }
++
 +            if (job.directory != scannedDirectory) {
 +                scan(job.directory);
 +            }
@@ -140,12 +196,32 @@ index 6051f4e..8304602 100644
      void TextureManager::dumpTexture(uint64_t hash, State *state, const LoadTile &loadTile, uint16_t width, uint16_t height, uint32_t tlut) {
          if (dumpedSet.find(hash) != dumpedSet.end()) {
              return;
-@@ -72,20 +196,18 @@ namespace RT64 {
+@@ -72,20 +252,38 @@ namespace RT64 {
  
          // Insert into set regardless of whether the dump is successful or not.
          dumpedSet.insert(hash);
 -        
 -        // Dump the entirety of TMEM.
++
++        if (dumpWriter == nullptr) {
++            dumpWriter = std::make_unique<TextureDumpWriter>();
++        }
++
++        // Textures from a source that keeps giving new ones (drawn into every frame) are not dumped.
++        dumpWriter->useDirectory(state->dumpingTexturesDirectory);
++        const LoadTexture &source = state->rdp->rice.lastLoadOpByTMEM[loadTile.tmem].texture;
++        if (source.address != 0) {
++            char sourceKey[64];
++            snprintf(sourceKey, sizeof(sourceKey), "%08x %u %u %u %u", source.address, unsigned(width), unsigned(height), unsigned(source.fmt), unsigned(source.siz));
++            if (dumpWriter->isDynamic(sourceKey)) {
++                return;
++            }
++
++            if (++dumpSourceCounts[sourceKey] > TextureDumpWriter::DynamicSourceLimit) {
++                dumpWriter->markDynamic(state->dumpingTexturesDirectory, sourceKey);
++                return;
++            }
++        }
 +
          char baseName[64];
          snprintf(baseName, sizeof(baseName), "%016" PRIx64 ".v%u", hash, TMEMHasher::CurrentHashVersion);
@@ -170,7 +246,7 @@ index 6051f4e..8304602 100644
          uint32_t rdramStart = loadOp.texture.address;
          uint32_t rdramCount = 0;
          uint32_t commonBytesOffset = (loadOp.tile.uls >> 2) << loadOp.texture.siz >> 1;
-@@ -100,42 +222,27 @@ namespace RT64 {
+@@ -100,42 +298,27 @@ namespace RT64 {
          }
          else if (loadOp.type == LoadOperation::Type::Tile) {
              uint32_t rowCount = 1 + ((loadOp.tile.lrt >> 2) - (loadOp.tile.ult >> 2));
@@ -222,7 +298,7 @@ index 6051f4e..8304602 100644
              uint32_t paletteBytesOffset = (paletteLoadOp.tile.uls >> 2) << paletteLoadOp.texture.siz >> 1;
              uint32_t paletteBytesPerRow = paletteLoadOp.texture.width << paletteLoadOp.texture.siz >> 1;
              const uint32_t rowCount = 1 + ((paletteLoadOp.tile.lrt >> 2) - (paletteLoadOp.tile.ult >> 2));
-@@ -143,31 +250,51 @@ namespace RT64 {
+@@ -143,31 +326,47 @@ namespace RT64 {
              uint32_t paletteRdramStart = paletteLoadOp.texture.address + paletteBytesOffset + paletteBytesPerRow * (paletteLoadOp.tile.ult >> 2);
              uint32_t paletteRdramCount = (rowCount - 1) * paletteBytesPerRow + (wordsPerRow << 3);
              if (paletteRdramCount > 0) {
@@ -234,11 +310,7 @@ index 6051f4e..8304602 100644
 -                    dumpPaletteRdramStream.close();
 -                }
 +                paletteBytes.assign(&RDRAM[paletteRdramStart], paletteRdramCount);
-+            }
-+        }
-+
-+        if (dumpWriter == nullptr) {
-+            dumpWriter = std::make_unique<TextureDumpWriter>();
+             }
 +        }
 +
 +        auto makeJob = [directory = state->dumpingTexturesDirectory, name = std::string(baseName), tmemBytes = std::move(tmemBytes),
@@ -252,7 +324,10 @@ index 6051f4e..8304602 100644
 +            TextureDumpWriter::Job job;
 +            job.directory = directory;
 +            job.baseName = name;
-+
+ 
+-            std::filesystem::path dumpPaletteRdramInfoPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".rice.palette.json");
+-            std::ofstream dumpPaletteRdramInfoStream(dumpPaletteRdramInfoPath);
+-            if (dumpPaletteRdramInfoStream.is_open()) {
 +            // The entirety of TMEM.
 +            job.files.push_back({ ".tmem", tmemBytes, true });
 +
@@ -263,11 +338,8 @@ index 6051f4e..8304602 100644
 +                jroot["texture"] = loadOp.texture;
 +                job.files.push_back({ ".rice.rdram", rdramBytes, true });
 +                job.files.push_back({ ".rice.json", jsonText(jroot), false });
-             }
- 
--            std::filesystem::path dumpPaletteRdramInfoPath = state->dumpingTexturesDirectory / (std::string(baseName) + ".rice.palette.json");
--            std::ofstream dumpPaletteRdramInfoStream(dumpPaletteRdramInfoPath);
--            if (dumpPaletteRdramInfoStream.is_open()) {
++            }
++
 +            if (tlut > 0) {
                  json jroot;
                  jroot["tile"] = paletteLoadOp.tile;
@@ -291,7 +363,7 @@ index 6051f4e..8304602 100644
              json jroot;
              jroot["tile"] = loadTile;
              jroot["width"] = width;
-@@ -184,8 +311,12 @@ namespace RT64 {
+@@ -184,8 +383,12 @@ namespace RT64 {
                  jroot["tlut"] = LoadTLUT::None;
              }
  
@@ -307,18 +379,21 @@ index 6051f4e..8304602 100644
      }
  
 diff --git a/src/hle/rt64_rdp_tmem.h b/src/hle/rt64_rdp_tmem.h
-index 3708220..8d42fe8 100644
+index 3708220..d9ac304 100644
 --- a/src/hle/rt64_rdp_tmem.h
 +++ b/src/hle/rt64_rdp_tmem.h
-@@ -4,6 +4,7 @@
+@@ -4,7 +4,10 @@
  
  #pragma once
  
 +#include <memory>
  #include <set>
++#include <string>
++#include <unordered_map>
  
  #include "hle/rt64_draw_call.h"
-@@ -12,10 +13,20 @@
+ #include "render/rt64_texture_cache.h"
+@@ -12,10 +15,25 @@
  namespace RT64 {
      struct State;
  
@@ -332,6 +407,11 @@ index 3708220..8d42fe8 100644
 +        // texture on the RDP thread made the game stutter, constantly so when a texture is redrawn
 +        // every frame (a radar) and the dump folder holds many thousands of files.
 +        std::unique_ptr<TextureDumpWriter> dumpWriter;
++
++        // How many different textures each source (RDRAM address, size and format) has given this
++        // session. A source that keeps giving new ones is drawn into every frame (the radar), and its
++        // frames are not dumped.
++        std::unordered_map<std::string, uint32_t> dumpSourceCounts;
 +
 +        TextureManager();
 +        ~TextureManager();

@@ -72,8 +72,8 @@ Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Ban
    The folder is optional: with just `--dump-textures` (handy as an extra launch argument in a
    launcher such as Playnite) the dump goes to `%LOCALAPPDATA%\SouthParkRecompiled\texture_dump`.
    Textures already in the folder are not written again, so you can dump over several sessions. The
-   files are written in the background, but leave the switch off for normal play: the radar is a new
-   texture almost every frame, so the folder keeps growing.
+   files are written in the background, and textures the game redraws every frame (the radar) are
+   recognised and left out (`rt64_dynamic_textures.txt` in the dump folder lists them).
 2. Decode, upscale 4x and pack (Python with numpy and Pillow):
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <path to realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe
