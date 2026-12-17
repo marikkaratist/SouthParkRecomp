@@ -25,7 +25,8 @@ Steps:
            the original instead (smooth enlargement cut at half coverage): the model drew the
            font's faint bottom row as a separate line under each letter.
   pack     writes rt64.json (textures matched by their RT64 hash) and mod.json (fields in
-           work/mod.json, if present, replace the defaults: authors, version, description), then runs
+           work/mod.json, if present, replace the defaults: authors, version, description; a
+           work/thumb.png, about 256x256, becomes the picture on the Mods page), then runs
            RT64's texture_packer to make the .rtz.
 
 Hand-made fixes: put a PNG named after the texture's hash into work/overrides (find the hash
@@ -485,9 +486,14 @@ def cmd_pack(work, packer, name):
         versions.add(meta["version"])
     if len(versions) > 1:
         sys.exit(f"dumps with different hash versions {sorted(versions)}; dump again with one build")
+    extra = ["mod.json"]
+    # work/thumb.png, if there is one, is the picture the launcher's Mods page shows for the pack.
+    if (work / "thumb.png").exists():
+        shutil.copy2(work / "thumb.png", pack / "thumb.png")
+        extra.append("thumb.png")
     database = {
         "configuration": {"autoPath": "rt64", "configurationVersion": 3, "hashVersion": versions.pop()},
-        "extraFiles": ["mod.json"],
+        "extraFiles": extra,
         "operationFilters": [],
         "textures": entries,
     }
