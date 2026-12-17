@@ -31,13 +31,16 @@ Mod support is not a goal of this project; the launcher's Mods page comes with t
 
 ## Installation
 
-1. Download `SouthParkRecompiled-v0.9.2-windows-x64.zip` from [Releases](../../releases) and
+1. Download `SouthParkRecompiled-v0.9.4-windows-x64.zip` from [Releases](../../releases) and
    unpack it anywhere.
 2. Run `SouthParkRecompiled.exe`.
 3. In the launcher, pick your South Park (USA) dump: `.z64`, `.v64` or `.n64`, or a `.zip` with one
    of these inside. The ROM is checked by its hash (SHA1 below), and the launcher keeps its own copy.
 
 Requires Windows 10/11 x64 and a GPU with DirectX 12 or Vulkan.
+
+**HD textures:** a ready-made pack is in [SouthParkRecomp-HD](https://github.com/marikkaratist/SouthParkRecomp-HD)
+(download `southpark_hd.rtz` from its Releases, put it into the `mods` folder and enable it under Mods).
 
 ## ROM
 
@@ -61,6 +64,10 @@ python tools/rom_prepare.py "<path to dump>" rom/southpark.us.z64
 
 ## HD textures (make your own pack)
 
+To just play with HD textures, take the ready-made pack from
+[SouthParkRecomp-HD](https://github.com/marikkaratist/SouthParkRecomp-HD). The steps below are for
+building a pack yourself.
+
 Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Banjo: Recompiled.
 `tools/make_texture_pack.py` builds one from your own copy of the game with the Real-ESRGAN upscaler
 ([realesrgan-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN/releases)):
@@ -73,7 +80,8 @@ Texture packs are `.rtz` mods, like the HD packs for Zelda 64: Recompiled or Ban
    launcher such as Playnite) the dump goes to `%LOCALAPPDATA%\SouthParkRecompiled\texture_dump`.
    Textures already in the folder are not written again, so you can dump over several sessions. The
    files are written in the background, and textures the game redraws every frame (the radar) are
-   recognised and left out (`rt64_dynamic_textures.txt` in the dump folder lists them).
+   recognised and left out (`rt64_dynamic_textures.txt` in the dump folder lists them; the few
+   frames written before that are skipped when the pack is built).
 2. Decode, upscale 4x and pack (Python with numpy and Pillow):
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <path to realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe

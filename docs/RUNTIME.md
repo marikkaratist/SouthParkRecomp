@@ -579,7 +579,9 @@ different textures over all sessions. A source that gives more than 16 new textu
 is written to `rt64_dynamic_textures.txt` in the dump folder (a line per source, more can be added by
 hand) and skipped from then on, in later sessions from the start. Address 0 is left out: the 1x1 to
 8x8 textures there (22 of each size per session) are made by the game, not loaded. In a fresh folder
-the radar stopped after 16 frames.
+the radar stopped after 16 frames. `make_texture_pack.py decode` reads the same file and leaves out the
+frames written before a source was caught: the radars of other levels (four more sources, `00bb7650`
+to `00bbb790`) left 16 frames each.
 
 `tools/make_texture_pack.py` turns that into a pack:
 - **decode**: samples the TMEM dump exactly like RT64's `sampleTMEM` (`shaders/TextureDecoder.hlsli`):

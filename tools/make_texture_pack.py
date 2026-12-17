@@ -24,7 +24,8 @@ Steps:
            Letters, digits and other solid shapes with an anti-aliased rim keep their outline from
            the original instead (smooth enlargement cut at half coverage): the model drew the
            font's faint bottom row as a separate line under each letter.
-  pack     writes rt64.json (textures matched by their RT64 hash) and mod.json, then runs
+  pack     writes rt64.json (textures matched by their RT64 hash) and mod.json (fields in
+           work/mod.json, if present, replace the defaults: authors, version, description), then runs
            RT64's texture_packer to make the .rtz.
 
 Hand-made fixes: put a PNG named after the texture's hash into work/overrides (find the hash
@@ -141,7 +142,11 @@ def cmd_decode(dump, work):
     native = work / "native"
     native.mkdir(parents=True, exist_ok=True)
     index = {}
-    skipped = 0
+    skipped = dynamic = 0
+    # Sources the game found drawing a new texture every frame (the radar): it stops dumping them
+    # after a few, and the few it wrote are left out here. Same key as RT64's dump writer.
+    dynamic_path = dump / "rt64_dynamic_textures.txt"
+    dynamic_sources = set(dynamic_path.read_text().split("\n")) - {""} if dynamic_path.exists() else set()
     for tile_path in sorted(dump.glob("*.tile.json")):
         name = tile_path.name[: -len(".tile.json")]      # "<hash>.v<version>"
         rt64_hash, version = name.split(".v")
@@ -149,6 +154,13 @@ def cmd_decode(dump, work):
         if not tmem_path.exists():
             continue
         info = json.loads(tile_path.read_text())
+        rice_path = dump / f"{name}.rice.json"
+        if dynamic_sources and rice_path.exists():
+            source = json.loads(rice_path.read_text())["texture"]
+            key = f"{source['address']:08x} {info['width']} {info['height']} {source['fmt']} {source['siz']}"
+            if key in dynamic_sources:
+                dynamic += 1
+                continue
         tmem = np.frombuffer(tmem_path.read_bytes(), dtype=np.uint8)
         rgba = decode_texture(tmem, info["tile"], info["width"], info["height"], info["tlut"])
         if rgba is None:
@@ -164,7 +176,8 @@ def cmd_decode(dump, work):
             "mirror_s": bool(tile["cms"] & G_TX_MIRROR), "mirror_t": bool(tile["cmt"] & G_TX_MIRROR),
         }
     (work / "textures.json").write_text(json.dumps(index, indent=1))
-    print(f"decoded {len(index)} textures into {native} ({skipped} in unsupported formats skipped)")
+    print(f"decoded {len(index)} textures into {native} ({skipped} in unsupported formats skipped"
+          + (f", {dynamic} redrawn every frame left out" if dynamic else "") + ")")
 
 
 # --- upscale ------------------------------------------------------------------------------------
@@ -479,7 +492,7 @@ def cmd_pack(work, packer, name):
         "textures": entries,
     }
     (pack / "rt64.json").write_text(json.dumps(database, indent=4))
-    (pack / "mod.json").write_text(json.dumps({
+    mod = {
         "id": "southpark_hd_textures",
         "display_name": "South Park HD Textures",
         "short_description": "Upscaled textures",
@@ -490,7 +503,12 @@ def cmd_pack(work, packer, name):
         "version": "1.0.0",
         "minimum_recomp_version": "0.9.0",
         "dependencies": [],
-    }, indent=4))
+    }
+    # work/mod.json, if there is one, replaces any of these fields (authors, version, description).
+    custom = work / "mod.json"
+    if custom.exists():
+        mod.update(json.loads(custom.read_text(encoding="utf-8")))
+    (pack / "mod.json").write_text(json.dumps(mod, indent=4))
     # The packer insists on the low mip cache (it only holds DDS mips, so for PNG it stays small)
     # and writes "<folder name>.rtz" inside the folder it packs.
     subprocess.run([str(packer), str(pack), "--create-low-mip-cache"], check=True)

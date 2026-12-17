@@ -31,13 +31,16 @@ ROM в репозиторий не входит и никогда не буде�
 
 ## Установка
 
-1. Скачайте `SouthParkRecompiled-v0.9.2-windows-x64.zip` со страницы [Releases](../../releases)
+1. Скачайте `SouthParkRecompiled-v0.9.4-windows-x64.zip` со страницы [Releases](../../releases)
    и распакуйте в любую папку.
 2. Запустите `SouthParkRecompiled.exe`.
 3. В лаунчере укажите свой дамп South Park (USA): `.z64`, `.v64` или `.n64`, либо `.zip`, в котором
    лежит один из них. ROM проверяется по хешу (SHA1 ниже), лаунчер хранит свою копию.
 
 Нужны Windows 10/11 x64 и видеокарта с поддержкой DirectX 12 или Vulkan.
+
+**HD-текстуры:** готовый пак лежит в [SouthParkRecomp-HD](https://github.com/marikkaratist/SouthParkRecomp-HD)
+(скачайте `southpark_hd.rtz` из его Releases, положите в папку `mods` и включите в Mods).
 
 ## ROM
 
@@ -61,6 +64,9 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
 
 ## HD-текстуры (свой пак)
 
+Если нужно просто играть с HD-текстурами, возьмите готовый пак из
+[SouthParkRecomp-HD](https://github.com/marikkaratist/SouthParkRecomp-HD). Ниже — как собрать пак самому.
+
 Текстурные паки — это моды `.rtz`, как HD-паки для Zelda 64: Recompiled или Banjo: Recompiled.
 `tools/make_texture_pack.py` собирает такой пак из вашей копии игры с помощью апскейлера Real-ESRGAN
 ([realesrgan-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN/releases)):
@@ -73,7 +79,8 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
    например в Playnite) дамп идёт в `%LOCALAPPDATA%\SouthParkRecompiled\texture_dump`.
    Текстуры, которые уже есть в папке, повторно не пишутся, так что дамп можно собирать за несколько заходов.
    Файлы пишутся в фоне, а текстуры, которые игра перерисовывает каждый кадр (радар), распознаются и в
-   дамп не попадают (их список — `rt64_dynamic_textures.txt` в папке дампа).
+   дамп не попадают (их список — `rt64_dynamic_textures.txt` в папке дампа; несколько кадров, записанных
+   до этого, пропускаются при сборке пака).
 2. Декодирование, апскейл в 4 раза и упаковка (Python с numpy и Pillow):
    ```
    python tools/make_texture_pack.py all C:\sp\dump C:\sp\work --esrgan <путь к realesrgan-ncnn-vulkan.exe> --packer build\texture_packer.exe
