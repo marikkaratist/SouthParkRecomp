@@ -1,0 +1,23 @@
+diff --git a/librecomp/src/config.cpp b/librecomp/src/config.cpp
+index 6bc03fd..df708fc 100644
+--- a/librecomp/src/config.cpp
++++ b/librecomp/src/config.cpp
+@@ -462,8 +462,16 @@ void Config::derive_all_config_option_dependencies() {
+ }
+ 
+ ConfigValueVariant Config::parse_config_option_json_value(const nlohmann::json& json_value, const ConfigOption &option) {
+-    if (json_parse_option_map.contains(option.id)) {
+-        return json_parse_option_map[option.id](json_value);
++    // A key missing from the file (a file written by another program, or one from an older
++    // version) is null here: leave it to the default below rather than to the custom parser,
++    // which may expect a value of its own type and throw.
++    if (!json_value.is_null() && json_parse_option_map.contains(option.id)) {
++        try {
++            return json_parse_option_map[option.id](json_value);
++        }
++        catch (const nlohmann::json::exception&) {
++            // A value of the wrong type: fall through to the default.
++        }
+     }
+ 
+     bool is_null = json_value.is_null();

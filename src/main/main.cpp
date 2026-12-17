@@ -59,7 +59,7 @@
 
 #include "../../lib/rt64/src/contrib/stb/stb_image.h"
 
-const std::string version_string = "0.9.4";
+const std::string version_string = "0.9.5";
 
 template<typename... Ts>
 void exit_error(const char* str, Ts ...args) {
@@ -594,8 +594,9 @@ static void enter_assets_folder(const char* program) {
 }
 
 int main(int argc, char** argv) {
-    enter_assets_folder(argc > 0 ? argv[0] : "");
+    // Paths on the command line are relative to the folder the program was started from.
     southpark::dev::parse_args(argc, argv);
+    enter_assets_folder(argc > 0 ? argv[0] : "");
     southpark::dev::install_crash_handler();
     recomp::Version project_version{};
     if (!recomp::Version::from_string(version_string, project_version)) {

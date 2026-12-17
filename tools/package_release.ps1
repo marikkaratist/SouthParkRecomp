@@ -33,7 +33,7 @@ foreach ($file in "SouthParkRecompiled.exe", "SDL2.dll", "dxcompiler.dll", "dxil
     if (-not (Test-Path $path)) { throw "$path is missing; build first" }
     Copy-Item $path $stage
 }
-foreach ($file in "recompcontrollerdb.txt", "README.md", "README.ru.md", "LICENSE") {
+foreach ($file in "recompcontrollerdb.txt", "recomplauncher.json", "README.md", "README.ru.md", "LICENSE") {
     Copy-Item (Join-Path $root $file) $stage
 }
 Copy-Item -Recurse (Join-Path $root "assets") (Join-Path $stage "assets")

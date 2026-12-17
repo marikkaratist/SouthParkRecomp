@@ -201,6 +201,7 @@ git -C lib/rt64 apply ../../runtime-patches/0003-rt64-msaa-resolve-without-color
 git -C lib/rt64 apply ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch
 git -C lib/N64ModernRuntime apply ../../runtime-patches/0008-n64modernruntime-zipped-rom.patch
+git -C lib/N64ModernRuntime apply ../../runtime-patches/0009-n64modernruntime-config-missing-keys.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
 ```

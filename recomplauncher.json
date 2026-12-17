@@ -1,0 +1,468 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "South Park: Recompiled",
+  "repo": "marikkaratist/SouthParkRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your South Park ROM for the Nintendo 64 (USA, game code NDTE): a .z64, .v64 or .n64 file, or a .zip with one inside.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "z64",
+            "v64",
+            "n64",
+            "zip"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "NDTE"
+        ]
+      },
+      "dumps": [
+        {
+          "name": "USA (.z64)",
+          "size": 16777216,
+          "crc32": "7d666b9e"
+        },
+        {
+          "name": "USA (.v64)",
+          "size": 16777216,
+          "crc32": "faae9aa3"
+        },
+        {
+          "name": "USA (.n64)",
+          "size": 16777216,
+          "crc32": "bd69b30d"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "SouthParkRecompiled.exe"
+    ],
+    "args": [
+      "--rom",
+      "{input:game}"
+    ]
+  },
+  "config": [
+    {
+      "id": "general",
+      "format": "json",
+      "file": [
+        {
+          "path": "{install}/general.json",
+          "if": "{install}/portable.txt"
+        },
+        {
+          "path": "{local}/SouthParkRecompiled/general.json"
+        }
+      ]
+    },
+    {
+      "id": "graphics",
+      "format": "json",
+      "file": [
+        {
+          "path": "{install}/graphics.json",
+          "if": "{install}/portable.txt"
+        },
+        {
+          "path": "{local}/SouthParkRecompiled/graphics.json"
+        }
+      ]
+    },
+    {
+      "id": "sound",
+      "format": "json",
+      "file": [
+        {
+          "path": "{install}/sound.json",
+          "if": "{install}/portable.txt"
+        },
+        {
+          "path": "{local}/SouthParkRecompiled/sound.json"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "control_scheme",
+      "label": "Control Scheme",
+      "help": "Modern: the left stick walks and strafes, the right stick or the mouse looks. Original: the Nintendo 64 layout.",
+      "in": "general",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Modern",
+          "set": {
+            "control_scheme": "\"Modern\""
+          }
+        },
+        {
+          "label": "Original (N64)",
+          "set": {
+            "control_scheme": "\"Original\""
+          }
+        }
+      ],
+      "defaults": {
+        "control_scheme": "\"Modern\""
+      }
+    },
+    {
+      "id": "invert_look",
+      "label": "Invert Look",
+      "help": "Pushing the right stick or the mouse forward looks down. Modern scheme only.",
+      "in": "general",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "invert_look": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "invert_look": "true"
+          }
+        }
+      ],
+      "defaults": {
+        "invert_look": "false"
+      }
+    },
+    {
+      "id": "mouse_sensitivity",
+      "label": "Mouse Sensitivity",
+      "help": "Above zero, the mouse turns and looks and the left button fires. Zero turns mouse look off.",
+      "in": "general",
+      "group": "Controls",
+      "slider": {
+        "key": "mouse_sensitivity",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      },
+      "defaults": {
+        "mouse_sensitivity": "0"
+      }
+    },
+    {
+      "id": "joystick_deadzone",
+      "label": "Stick Deadzone",
+      "help": "How far a stick must move before the game notices.",
+      "in": "general",
+      "group": "Controls",
+      "slider": {
+        "key": "joystick_deadzone",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      },
+      "defaults": {
+        "joystick_deadzone": "5"
+      }
+    },
+    {
+      "id": "rumble_strength",
+      "label": "Rumble Strength",
+      "help": "Zero turns rumble off.",
+      "in": "general",
+      "group": "Controls",
+      "slider": {
+        "key": "rumble_strength",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      },
+      "defaults": {
+        "rumble_strength": "25"
+      }
+    },
+    {
+      "id": "update_rate",
+      "label": "Game Update Rate",
+      "help": "How often the game reads the controls and moves the world. The game keeps its speed at 60; pick 30 if something runs oddly.",
+      "in": "general",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "60",
+          "set": {
+            "update_rate": "\"60\""
+          }
+        },
+        {
+          "label": "30 (original)",
+          "set": {
+            "update_rate": "\"30 (Original)\""
+          }
+        }
+      ],
+      "defaults": {
+        "update_rate": "\"60\""
+      }
+    },
+    {
+      "id": "draw_distance",
+      "label": "Draw Distance",
+      "help": "Far draws the world twice as far, with the fog pushed back.",
+      "in": "general",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "draw_distance": "\"Original\""
+          }
+        },
+        {
+          "label": "Far (x2)",
+          "set": {
+            "draw_distance": "\"Far\""
+          }
+        }
+      ],
+      "defaults": {
+        "draw_distance": "\"Original\""
+      }
+    },
+    {
+      "id": "hud_placement",
+      "label": "HUD Placement",
+      "help": "Where the health, ammo and radar sit in a widescreen window.",
+      "in": "general",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Window edges",
+          "set": {
+            "hud_placement": "\"Edges\""
+          }
+        },
+        {
+          "label": "Middle (as on the N64)",
+          "set": {
+            "hud_placement": "\"Middle\""
+          }
+        }
+      ],
+      "defaults": {
+        "hud_placement": "\"Edges\""
+      }
+    },
+    {
+      "id": "wm_option",
+      "label": "Window Mode",
+      "help": "Alt+Enter or F11 also switches while playing.",
+      "in": "graphics",
+      "group": "Picture",
+      "choices": [
+        {
+          "label": "Window",
+          "set": {
+            "wm_option": "\"Windowed\""
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "wm_option": "\"Fullscreen\""
+          }
+        }
+      ],
+      "defaults": {
+        "wm_option": "\"Windowed\""
+      }
+    },
+    {
+      "id": "ar_option",
+      "label": "Aspect Ratio",
+      "help": "Widescreen fills the window with no black bars and draws the objects at the sides.",
+      "in": "graphics",
+      "group": "Picture",
+      "choices": [
+        {
+          "label": "Widescreen (fill the window)",
+          "set": {
+            "ar_option": "\"Expand\""
+          }
+        },
+        {
+          "label": "Original (4:3)",
+          "set": {
+            "ar_option": "\"Original\""
+          }
+        }
+      ],
+      "defaults": {
+        "ar_option": "\"Expand\""
+      }
+    },
+    {
+      "id": "res_option",
+      "label": "Resolution",
+      "help": "How sharp the 3D is drawn. Match the window is the sharpest.",
+      "in": "graphics",
+      "group": "Picture",
+      "choices": [
+        {
+          "label": "Match the window",
+          "set": {
+            "res_option": "\"Auto\""
+          }
+        },
+        {
+          "label": "Original",
+          "set": {
+            "res_option": "\"Original\""
+          }
+        },
+        {
+          "label": "Original 2x",
+          "set": {
+            "res_option": "\"Original2x\""
+          }
+        }
+      ],
+      "defaults": {
+        "res_option": "\"Auto\""
+      }
+    },
+    {
+      "id": "msaa_option",
+      "label": "Anti-Aliasing",
+      "help": "Smooths the edges of the 3D. Higher costs more graphics power.",
+      "in": "graphics",
+      "group": "Picture",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "msaa_option": "\"None\""
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "msaa_option": "\"MSAA2X\""
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "msaa_option": "\"MSAA4X\""
+          }
+        }
+      ],
+      "defaults": {
+        "msaa_option": "\"MSAA2X\""
+      }
+    },
+    {
+      "id": "rr_option",
+      "label": "Frame Rate",
+      "help": "Match the display draws in-between frames at your monitor's refresh rate.",
+      "in": "graphics",
+      "group": "Picture",
+      "choices": [
+        {
+          "label": "Match the display",
+          "set": {
+            "rr_option": "\"Display\""
+          }
+        },
+        {
+          "label": "Original (30)",
+          "set": {
+            "rr_option": "\"Original\""
+          }
+        }
+      ],
+      "defaults": {
+        "rr_option": "\"Display\""
+      }
+    },
+    {
+      "id": "api_option",
+      "label": "Graphics API",
+      "help": "Try the other one if the game shows graphics problems on your card.",
+      "in": "graphics",
+      "group": "Picture",
+      "choices": [
+        {
+          "label": "Auto",
+          "set": {
+            "api_option": "\"Auto\""
+          }
+        },
+        {
+          "label": "Direct3D 12",
+          "set": {
+            "api_option": "\"D3D12\""
+          }
+        },
+        {
+          "label": "Vulkan",
+          "set": {
+            "api_option": "\"Vulkan\""
+          }
+        }
+      ],
+      "defaults": {
+        "api_option": "\"Auto\""
+      },
+      "advanced": true
+    },
+    {
+      "id": "main_volume",
+      "label": "Volume",
+      "help": "The game's main volume.",
+      "in": "sound",
+      "group": "Sound",
+      "slider": {
+        "key": "main_volume",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      },
+      "defaults": {
+        "main_volume": "100"
+      }
+    }
+  ],
+  "saves": [
+    "{install}/saves",
+    "{local}/SouthParkRecompiled/saves"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{install}/saves",
+        "if": "{install}/portable.txt"
+      },
+      {
+        "path": "{local}/SouthParkRecompiled/saves"
+      }
+    ]
+  },
+  "system": {
+    "windows": {
+      "version": "10"
+    }
+  }
+}

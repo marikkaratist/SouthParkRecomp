@@ -31,11 +31,14 @@ ROM в репозиторий не входит и никогда не буде�
 
 ## Установка
 
-1. Скачайте `SouthParkRecompiled-v0.9.4-windows-x64.zip` со страницы [Releases](../../releases)
+1. Скачайте `SouthParkRecompiled-v0.9.5-windows-x64.zip` со страницы [Releases](../../releases)
    и распакуйте в любую папку.
 2. Запустите `SouthParkRecompiled.exe`.
 3. В лаунчере укажите свой дамп South Park (USA): `.z64`, `.v64` или `.n64`, либо `.zip`, в котором
    лежит один из них. ROM проверяется по хешу (SHA1 ниже), лаунчер хранит свою копию.
+
+В [RecompLauncher](https://recomplauncher.com) релиз настраивается сам: укажите ROM на экране
+настройки игры и нажмите «Играть». Основные настройки есть там же, на странице игры.
 
 Нужны Windows 10/11 x64 и видеокарта с поддержкой DirectX 12 или Vulkan.
 
@@ -148,7 +151,7 @@ python tools/rom_prepare.py "<путь к дампу>" rom/southpark.us.z64
 Подмодули: `git submodule update --init --recursive`, затем правки из `runtime-patches/`:
 
 ```
-git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch ../../runtime-patches/0008-n64modernruntime-zipped-rom.patch
+git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch ../../runtime-patches/0008-n64modernruntime-zipped-rom.patch ../../runtime-patches/0009-n64modernruntime-config-missing-keys.patch
 git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
 ```

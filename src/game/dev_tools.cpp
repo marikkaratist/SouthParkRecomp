@@ -12,7 +12,10 @@
 #ifdef _WIN32
 #    include <windows.h>
 #    include <io.h>
+#    include <shellapi.h>
 #endif
+#include <string>
+#include <vector>
 
 #include "southpark_game.h"
 #include "southpark_dev.h"
@@ -180,13 +183,39 @@ void southpark::dev::apply_texture_dump() {
     std::printf("--dump-textures: dumping textures to %s\n", reinterpret_cast<const char*>(folder.u8string().c_str()));
 }
 
+// A path argument as the user typed it. On Windows argv is in the ANSI code page, which cannot
+// hold every character (a ROM in a folder named in Cyrillic, say), so the same argument is taken
+// from the wide command line. Relative paths are made absolute now, before main() moves into the
+// program's folder.
+static std::filesystem::path path_arg(char** argv, int index) {
+    std::filesystem::path path{ argv[index] };
+#ifdef _WIN32
+    static const std::vector<std::wstring> wide_args = [] {
+        std::vector<std::wstring> args;
+        int count = 0;
+        LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
+        if (list != nullptr) {
+            args.assign(list, list + count);
+            LocalFree(list);
+        }
+        return args;
+    }();
+    if (index < static_cast<int>(wide_args.size())) {
+        path = std::filesystem::path{ wide_args[index] };
+    }
+#endif
+    std::error_code error;
+    std::filesystem::path absolute = std::filesystem::absolute(path, error);
+    return error ? path : absolute;
+}
+
 void southpark::dev::parse_args(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--autostart") == 0) {
             autostart = true;
         }
         else if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) {
-            rom = std::filesystem::path(argv[++i]);
+            rom = path_arg(argv, ++i);
         }
         else if (std::strcmp(argv[i], "--dump-dl") == 0 && i + 1 < argc) {
             southpark::dev::set_display_list_dumps(std::atoi(argv[++i]));
@@ -231,7 +260,7 @@ void southpark::dev::parse_args(int argc, char** argv) {
             // and with it the settings folder, is known.
             dump_textures = true;
             if (i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) {
-                dump_folder = std::filesystem::path(argv[++i]);
+                dump_folder = path_arg(argv, ++i);
             }
         }
         else if (std::strcmp(argv[i], "--draw-distance") == 0 && i + 1 < argc) {
