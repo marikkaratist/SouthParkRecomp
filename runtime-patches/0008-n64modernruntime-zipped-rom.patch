@@ -1,0 +1,89 @@
+diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
+index 1200f77..d10967f 100644
+--- a/librecomp/src/recomp.cpp
++++ b/librecomp/src/recomp.cpp
+@@ -14,6 +14,8 @@
+ #include <cinttypes>
+ #include <cuchar>
+ #include <charconv>
++#include <cctype>
++#include <filesystem>
+ 
+ #include "recomp.h"
+ #include "librecomp/overlays.hpp"
+@@ -357,6 +359,60 @@ void byteswap_data(std::vector<uint8_t>& rom_data, size_t index_xor) {
+     }
+ }
+ 
++static bool is_zip_data(const std::vector<uint8_t>& data) {
++    return data.size() >= 4 && data[0] == 'P' && data[1] == 'K' && data[2] == 0x03 && data[3] == 0x04;
++}
++
++static bool has_rom_extension(const char* name) {
++    std::string ext = std::filesystem::u8path(name).extension().string();
++    for (char& c : ext) {
++        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++    }
++    return ext == ".z64" || ext == ".n64" || ext == ".v64";
++}
++
++// Takes the ROM out of a .zip: the first file named .z64, .n64 or .v64, otherwise the first file
++// that starts like a ROM in any byte order. Returns an empty vector if the zip holds no ROM.
++static std::vector<uint8_t> extract_rom_from_zip(const std::vector<uint8_t>& zip_data) {
++    mz_zip_archive archive{};
++    if (!mz_zip_reader_init_mem(&archive, zip_data.data(), zip_data.size(), 0)) {
++        return {};
++    }
++
++    std::vector<uint8_t> result;
++    mz_uint file_count = mz_zip_reader_get_num_files(&archive);
++    for (int pass = 0; pass < 2 && result.empty(); pass++) {
++        for (mz_uint i = 0; i < file_count; i++) {
++            mz_zip_archive_file_stat stat;
++            if (!mz_zip_reader_file_stat(&archive, i, &stat) || stat.m_is_directory || stat.m_uncomp_size < 0x1000) {
++                continue;
++            }
++            // ROMs are at most 64 MB; skip anything far bigger.
++            if (stat.m_uncomp_size > 128ull * 1024 * 1024) {
++                continue;
++            }
++            if (pass == 0 && !has_rom_extension(stat.m_filename)) {
++                continue;
++            }
++            std::vector<uint8_t> entry(static_cast<size_t>(stat.m_uncomp_size));
++            if (!mz_zip_reader_extract_to_mem(&archive, i, entry.data(), entry.size(), 0)) {
++                continue;
++            }
++            if (pass == 1) {
++                std::vector<uint8_t> start(entry.begin(), entry.begin() + 4);
++                if (check_rom_start(start) == ByteswapType::Invalid) {
++                    continue;
++                }
++            }
++            result = std::move(entry);
++            break;
++        }
++    }
++
++    mz_zip_reader_end(&archive);
++    return result;
++}
++
+ recomp::RomValidationError recomp::select_rom(const std::filesystem::path& rom_path, std::u8string& game_id) {
+     auto find_it = game_roms.find(game_id);
+ 
+@@ -372,6 +428,14 @@ recomp::RomValidationError recomp::select_rom(const std::filesystem::path& rom_p
+         return recomp::RomValidationError::FailedToOpen;
+     }
+ 
++    // A zipped ROM: use the ROM inside the archive.
++    if (is_zip_data(rom_data)) {
++        rom_data = extract_rom_from_zip(rom_data);
++        if (rom_data.empty()) {
++            return recomp::RomValidationError::NotARom;
++        }
++    }
++
+     // Pad the rom to the nearest multiple of 4 bytes.
+     rom_data.resize((rom_data.size() + 3) & ~3);
+ 

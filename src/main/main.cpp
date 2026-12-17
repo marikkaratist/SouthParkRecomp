@@ -699,6 +699,7 @@ int main(int argc, char** argv) {
         std::u8string game_id = supported_games[0].game_id;
         recomp::RomValidationError rom_error = recomp::select_rom(southpark::dev::rom_path(), game_id);
         printf("--rom: validation result %d\n", static_cast<int>(rom_error));
+        fflush(stdout);
     }
 
     REGISTER_FUNC(recomp_get_window_resolution);

@@ -34,8 +34,8 @@ Mod support is not a goal of this project; the launcher's Mods page comes with t
 1. Download `SouthParkRecompiled-v0.9.2-windows-x64.zip` from [Releases](../../releases) and
    unpack it anywhere.
 2. Run `SouthParkRecompiled.exe`.
-3. In the launcher, pick your South Park (USA) dump in `.z64` format. If yours is `.v64` or
-   `.n64`, convert it first with `tools/rom_prepare.py`. The ROM is checked by its hash (SHA1 below).
+3. In the launcher, pick your South Park (USA) dump: `.z64`, `.v64` or `.n64`, or a `.zip` with one
+   of these inside. The ROM is checked by its hash (SHA1 below), and the launcher keeps its own copy.
 
 Requires Windows 10/11 x64 and a GPU with DirectX 12 or Vulkan.
 
@@ -53,7 +53,7 @@ Requires Windows 10/11 x64 and a GPU with DirectX 12 or Vulkan.
 | Microcode | F3DEX.NoN fifo 2.05, L3DEX fifo 2.05 |
 | Data compression | RNC (~5850 blocks, from `0x9C9E34`) |
 
-Preparing the ROM from any format (.z64 / .v64 / .n64); the original file is left untouched:
+For building from source, prepare the ROM from any format (.z64 / .v64 / .n64); the original file is left untouched:
 
 ```
 python tools/rom_prepare.py "<path to dump>" rom/southpark.us.z64
@@ -140,7 +140,7 @@ Tool locations go in `build.local.ps1` (see the parameters at the top of `build.
 Submodules: `git submodule update --init --recursive`, then apply the changes from `runtime-patches/`:
 
 ```
-git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch
+git -C lib/N64ModernRuntime apply ../../runtime-patches/0001-n64modernruntime-fix-thread-queue-remove.patch ../../runtime-patches/0004-n64modernruntime-rsp-done-after-display-list.patch ../../runtime-patches/0008-n64modernruntime-zipped-rom.patch
 git -C lib/rt64 apply ../../runtime-patches/0002-rt64-acclaim-f3dex2-as-f3dex2.patch ../../runtime-patches/0003-rt64-msaa-resolve-without-color-target.patch ../../runtime-patches/0007-rt64-texture-dump-thread.patch
 git -C lib/RecompFrontend apply ../../runtime-patches/0005-recompfrontend-mouse-controller-focus-race.patch ../../runtime-patches/0006-recompfrontend-dump-textures-env.patch
 ```
